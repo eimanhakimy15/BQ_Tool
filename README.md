@@ -16,6 +16,7 @@ dwiklik `start.bat` (perlu Node.js).
 Projek, senarai item dan kamus disimpan dalam browser. Guna **Buka > Muat turun backup** selalu.
 
 ## Ubah
+- Import fail Excel sedia ada: `importer.js`
 - Susunan page dan To collection: `layout` dalam `calc.js`
 - Teks standard korekan: `EXCAVATION` dalam `app.js`
 - Ayat description: `describe.js`

@@ -2,6 +2,7 @@ import { analyse, suggest, dimensionLabels } from './describe.js';
 import { amountOf, buildRate, subAmountOf, rateOf, totals, isLump, isItem, labels, headingText, layout } from './calc.js';
 import { createStore } from './store.js';
 import { workbookBuffer } from './excel.js';
+import { readWorkbook } from './importer.js';
 
 const $ = id => document.getElementById(id);
 const money = n => n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -176,7 +177,10 @@ function fill(item) {
   wording = { ms: item.desc ?? '', en: item.descEn ?? '' };
   $('desc').value = wording[lang()];
   $('suggestions').querySelectorAll('button').forEach(b => { b.ariaChecked = 'false'; });
-  $('unit').value = item.unit ?? 'SUM';
+  const unit = item.unit ?? 'SUM';
+  // Unit daripada fail import mungkin tiada dalam senarai.
+  if (![...$('unit').options].some(o => o.value === unit)) $('unit').add(new Option(unit));
+  $('unit').value = unit;
   $('qty').value = item.qty ?? '';
   $('rate').value = item.rate || '';
   $('auto').checked = Boolean(item.auto);
@@ -330,32 +334,66 @@ function show(title, ...content) {
   if (!$('dialog').open) $('dialog').showModal();
 }
 
-function openList() {
+/* ---------- Skrin menu ---------- */
+
+function screen(home) {
+  $('home').hidden = !home;
+  document.querySelector('main').hidden = home;
+  document.body.classList.toggle('at-home', home);
+  window.scrollTo(0, 0);
+}
+
+const okToReplace = () => !project.dirty || !project.items.length || confirm('Kerja yang belum disimpan akan hilang. Teruskan?');
+
+function openProject(next, message) {
+  project = next;
+  keepDraft(next.dirty);
+  reset(); loadMeta(); render();
+  $('dialog').close();
+  screen(false);
+  say(message);
+}
+
+function showHome() {
+  const count = items => items.filter(isItem).length;
+  $('resume').hidden = !project.items.length;
+  $('resume-info').textContent = `${project.name || project.title || 'Belum disimpan'} · ${count(project.items)} item`;
   const names = store.list();
-  const picker = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
-  picker.onchange = async () => {
-    try {
-      const count = store.restore(await picker.files[0].text());
-      library = store.library();
-      compose();
-      openList();
-      say(`Backup dimuatkan: ${count} projek.`);
-    } catch (error) { $('dialog').close(); fail(error); }
-  };
-  const list = names.length ? el('ul', { className: 'list' }, ...names.map(name => el('li', {}, el('span', { textContent: name }), el('button', {
-    textContent: 'Buka',
-    onclick: () => {
-      if (project.dirty && project.items.length && !confirm('Perubahan belum disimpan akan hilang. Teruskan?')) return;
-      project = { ...blank(), ...store.load(name), name };
-      keepDraft(false); reset(); loadMeta(); render(); $('dialog').close(); say(`Dibuka: ${name}`);
-    },
-  })))) : el('p', { textContent: 'Belum ada projek disimpan dalam browser ni.' });
-  show('Buka projek', list,
-    el('p', { className: 'note', textContent: 'Projek disimpan dalam browser ni sahaja. Muat turun backup selalu, terutama sebelum clear data browser atau tukar PC.' }),
-    el('div', { className: 'actions' },
-      el('button', { textContent: 'Muat turun backup', onclick: () => saveFile(new Blob([store.backup()], { type: 'application/json' }), `bq-backup-${new Date().toLocaleDateString('en-CA')}.json`) }),
-      el('button', { textContent: 'Masukkan backup', onclick: () => picker.click() })),
-    picker);
+  $('projects').replaceChildren(...names.map(name => {
+    const data = store.load(name);
+    const info = `${count(data.items ?? [])} item · RM ${money(totals(data.items ?? []).total)}${data.date ? ` · ${data.date}` : ''}`;
+    return el('li', {}, el('span', {}, name, el('small', { textContent: info })), el('div', {},
+      el('button', { type: 'button', textContent: 'Buka', onclick: () => { if (okToReplace()) openProject({ ...blank(), ...data, name }, `Dibuka: ${name}`); } }),
+      el('button', { type: 'button', textContent: 'Padam', className: 'del', onclick: () => {
+        if (!confirm(`Padam projek "${name}"? Tak boleh undo.`)) return;
+        store.remove(name);
+        if (project.name === name) { project.name = ''; keepDraft(); }
+        showHome();
+        say(`Projek "${name}" dipadam.`);
+      } })));
+  }));
+  if (!names.length) $('projects').append(el('li', { textContent: 'Belum ada projek disimpan. Tekan "Simpan" dalam projek untuk simpan di sini.' }));
+  screen(true);
+}
+
+function useSheet(sheet) {
+  if (!okToReplace()) return;
+  const note = sheet.mismatched ? ` Awas: ${sheet.mismatched} item punya amount dalam fail tak sama dengan qty × rate, tool guna qty × rate.` : '';
+  openProject({ ...blank(), ...sheet.project, dirty: true }, `Dibaca ${sheet.count} item daripada "${sheet.name}". Semak, lepas tu tekan Simpan.${note}`);
+}
+
+async function importExcel(file) {
+  if (!window.ExcelJS) throw new Error('Komponen Excel belum siap dimuatkan. Cuba sekali lagi');
+  const wb = new window.ExcelJS.Workbook();
+  try { await wb.xlsx.load(await file.arrayBuffer()); } catch { throw new Error('Fail tak boleh dibaca. Pastikan format .xlsx (bukan .xls)'); }
+  const sheets = readWorkbook(wb);
+  if (!sheets.length) throw new Error('Tak jumpa BQ dalam fail ni. Perlu ada baris tajuk Description (atau Penerangan) dan Qty (atau Kuantiti)');
+  // Tajuk projek kosong: guna nama fail.
+  for (const sheet of sheets) sheet.project.title ||= file.name.replace(/\.xlsx$/i, '');
+  if (sheets.length === 1) return useSheet(sheets[0]);
+  show('Pilih sheet', el('ul', { className: 'list' }, ...sheets.map(sheet => el('li', {},
+    el('span', { textContent: `${sheet.name}: ${sheet.count} item, RM ${money(sheet.total)}` }),
+    el('button', { type: 'button', textContent: 'Guna', onclick: () => useSheet(sheet) })))));
 }
 
 // Teks standard yang selalu diletakkan sebelum item korekan.
@@ -437,12 +475,29 @@ $('keep').onclick = async () => {
 };
 $('cancel').onclick = () => { reset(); render(); };
 for (const key of META) $(key).oninput = () => { project[key] = $(key).value; keepDraft(); };
-$('new').onclick = () => {
-  if (project.dirty && project.items.length && !confirm('Perubahan belum disimpan akan hilang. Mula projek baru?')) return;
-  project = blank(); keepDraft(false); reset(); loadMeta(); render(); say('Projek baru.');
+$('menu').onclick = () => { try { showHome(); } catch (error) { fail(error); } };
+$('resume').onclick = () => screen(false);
+$('new').onclick = () => { if (okToReplace()) openProject(blank(), 'Projek baru.'); };
+$('import').onclick = () => $('excel-file').click();
+$('excel-file').onchange = async () => {
+  const [file] = $('excel-file').files;
+  $('excel-file').value = '';
+  if (file) await importExcel(file).catch(fail);
+};
+$('backup').onclick = () => saveFile(new Blob([store.backup()], { type: 'application/json' }), `bq-backup-${new Date().toLocaleDateString('en-CA')}.json`);
+$('restore').onclick = () => $('backup-file').click();
+$('backup-file').onchange = async () => {
+  const [file] = $('backup-file').files;
+  $('backup-file').value = '';
+  if (!file) return;
+  try {
+    const count = store.restore(await file.text());
+    library = store.library();
+    compose(); showHome();
+    say(`Backup dimuatkan: ${count} projek.`);
+  } catch (error) { fail(error); }
 };
 $('save').onclick = () => save().catch(fail);
-$('open').onclick = () => { try { openList(); } catch (error) { fail(error); } };
 $('library').onclick = () => libraryList();
 $('export-client').onclick = () => download('client').catch(fail);
 $('export-full').onclick = () => download('full').catch(fail);
@@ -463,4 +518,4 @@ $('examples').replaceChildren(...[
 loadMeta();
 reset();
 render();
-try { library = store.library(); compose(); } catch (error) { fail(error); }
+try { library = store.library(); compose(); showHome(); } catch (error) { fail(error); }

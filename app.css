@@ -122,3 +122,15 @@ tr.row-collection p { font-weight: 700; text-align: center; }
 tr.repeat p { opacity: .55; }
 tr.row-collection td { border-bottom: 2px solid currentColor; }
 tr.row-page p { text-align: center; }
+
+.home { max-width: 760px; margin: 0 auto; padding: 32px 20px; }
+.home h2 { margin: 8px 0 14px; }
+.start { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 28px; }
+.start button { text-align: left; padding: 18px; border-radius: 10px; box-shadow: 0 1px 2px #12325a1f, 0 8px 24px #12325a14; }
+.start b { display: block; font: 700 19px 'Head', sans-serif; }
+.start small { display: block; font-size: 13px; font-weight: 400; color: var(--soft); }
+.start .go small { color: var(--ink); }
+.home .list { background: var(--paper); border-radius: 10px; padding: 0 16px; }
+.home .list small { display: block; color: var(--soft); }
+.home .list .del:hover { color: var(--red); border-color: var(--red); }
+body.at-home .bar nav { display: none; }

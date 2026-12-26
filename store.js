@@ -22,6 +22,11 @@ export function createStore(storage) {
       writeProjects(projects().set(clean, data));
       return clean;
     },
+    remove(name) {
+      const map = projects();
+      map.delete(name);
+      writeProjects(map);
+    },
     library,
     saveLibrary: value => write(LIBRARY, value),
     backup: () => JSON.stringify({ app: 'bq-tool', projects: Object.fromEntries(projects()), library: library() }, null, 2),

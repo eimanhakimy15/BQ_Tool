@@ -12,14 +12,31 @@
     <h1>BQ Tool</h1>
     <p id="status" role="status"></p>
     <nav>
-      <button id="new">Projek baru</button>
-      <button id="open">Buka</button>
+      <button id="menu">Menu</button>
       <button id="library">Senarai item</button>
       <button id="save">Simpan</button>
       <button id="export-full" title="Ada sheet Kos Dalaman. Jangan hantar pada client.">Excel penuh (dalaman)</button>
       <button id="export-client" class="go">Excel untuk client</button>
     </nav>
   </header>
+
+  <section id="home" class="home" hidden>
+    <h2>Nak buat apa?</h2>
+    <div class="start">
+      <button type="button" id="resume" class="go" hidden><b>Sambung kerja tadi</b><small id="resume-info"></small></button>
+      <button type="button" id="new"><b>Projek baharu</b><small>Mula BQ kosong</small></button>
+      <button type="button" id="import"><b>Import fail Excel</b><small>Baca BQ sedia ada (.xlsx)</small></button>
+    </div>
+    <h2>Projek disimpan</h2>
+    <ul id="projects" class="list"></ul>
+    <p class="note">Projek disimpan dalam browser ni sahaja. Muat turun backup selalu, terutama sebelum clear data browser atau tukar PC.</p>
+    <div class="actions">
+      <button type="button" id="backup">Muat turun backup</button>
+      <button type="button" id="restore">Masukkan backup</button>
+    </div>
+    <input type="file" id="excel-file" accept=".xlsx" hidden>
+    <input type="file" id="backup-file" accept=".json,application/json" hidden>
+  </section>
 
   <main>
     <form id="composer" class="composer" autocomplete="off">
