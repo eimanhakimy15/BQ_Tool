@@ -1,7 +1,8 @@
 // ExcelJS dihantar masuk: global dalam browser, package dalam test.
-import { amountOf, rateOf, buildRate, subAmountOf, isLump, round2, isItem, labels, headingText, layout } from './calc.js';
+import { amountOf, rateOf, buildRate, subAmountOf, isLump, exact, isItem, labels, headingText, layout } from './calc.js';
 
 const MONEY = '#,##0.00';
+const PRECISE = '#,##0.00####'; // qty dan rate: tunjuk perpuluhan sebenar
 const thin = { style: 'thin', color: { argb: 'FF9AA5B1' } };
 const BOX = { top: thin, left: thin, bottom: thin, right: thin };
 
@@ -107,15 +108,15 @@ export function buildWorkbook(ExcelJS, project, mode = 'client') {
     } else {
       row.getCell(4).value = Number(item.qty) || 0;
       row.getCell(5).value = item.auto && full ? { formula: cost, result: rateOf(item) } : rateOf(item);
-      row.getCell(6).value = { formula: `ROUND(D${r}*E${r},2)`, result: amountOf(item) };
+      row.getCell(6).value = { formula: `D${r}*E${r}`, result: amountOf(item) };
     }
     body(row, 6);
-    for (const c of [4, 5, 6]) row.getCell(c).numFmt = MONEY;
+    for (const c of [4, 5, 6]) row.getCell(c).numFmt = c === 6 ? MONEY : PRECISE;
     row.height = Math.max(2, lines(describe(item), 58) + 1) * 13;
   });
 
   let next = sheetRow(rows.length);
-  const total = round2(items.reduce((sum, item) => sum + amountOf(item), 0));
+  const total = exact(items.reduce((sum, item) => sum + amountOf(item), 0));
   if (pages.length) {
     put(next++, en ? 'SUMMARY' : 'RUMUSAN');
     const from = next;
@@ -157,20 +158,20 @@ function addCostSheet(wb, items, rows, first, describe, letters, sectionText) {
     row.getCell(1).value = letters[i];
     row.getCell(2).value = text(describe(item));
     [b.mat, b.labour, b.mc, b.pct].forEach((v, k) => { row.getCell(3 + k).value = Number(v) || 0; });
-    row.getCell(7).value = { formula: `ROUND((C${r}+D${r}+E${r})*(1+F${r}/100),2)`, result: buildRate(b) };
+    row.getCell(7).value = { formula: `(C${r}+D${r}+E${r})*(1+F${r}/100)`, result: buildRate(b) };
     const sub = subAmountOf(item);
     if (sub !== null) {
       if (isLump(item)) row.getCell(10).value = sub;
       else {
         row.getCell(8).value = Number(item.subQty || item.qty) || 0;
         row.getCell(9).value = Number(item.subRate);
-        row.getCell(10).value = { formula: `ROUND(H${r}*I${r},2)`, result: sub };
+        row.getCell(10).value = { formula: `H${r}*I${r}`, result: sub };
       }
-      row.getCell(12).value = { formula: `K${r}-J${r}`, result: round2(amountOf(item) - sub) };
+      row.getCell(12).value = { formula: `K${r}-J${r}`, result: exact(amountOf(item) - sub) };
     }
     row.getCell(11).value = { formula: `'BQ'!F${bq}`, result: amountOf(item) };
     body(row, 12);
-    for (let c = 3; c <= 12; c++) if (c !== 6) row.getCell(c).numFmt = MONEY;
+    for (let c = 3; c <= 12; c++) if (c !== 6) row.getCell(c).numFmt = c <= 9 ? PRECISE : MONEY;
     row.height = Math.max(2, lines(describe(item), 45) + 1) * 13;
   });
 }

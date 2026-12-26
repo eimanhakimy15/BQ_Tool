@@ -1,5 +1,5 @@
 // Baca BQ daripada workbook ExcelJS: fail buatan tangan atau export BQ Tool sendiri.
-import { amountOf, round2, isItem } from './calc.js';
+import { amountOf, exact, isItem } from './calc.js';
 
 const UNITS = { M3: 'm³', 'M³': 'm³', M2: 'm²', 'M²': 'm²', M: 'm', NO: 'No', NOS: 'No', UNIT: 'unit', KG: 'kg', KEPING: 'keping', PCS: 'keping', SUM: 'SUM', LS: 'SUM', 'L.S': 'SUM' };
 const HEADERS = { desc: /^(DESCRIPTION|PENERANGAN|KETERANGAN)$/, unit: /^UNIT$/, qty: /^(QTY|KUANTITI|QUANTITY)/, rate: /^(RATE|KADAR)/, amount: /^(AMOUNT|JUMLAH|AMAUN)/ };
@@ -15,7 +15,7 @@ const value = cell => {
 };
 const text = cell => String(value(cell) ?? '').replace(/[^\S\n]+/g, ' ').trim();
 // Buang ekor pecahan daripada kiraan Excel (10.559999999999999 → 10.56).
-const tidy = n => (n === null ? null : Math.round(n * 1e6) / 1e6);
+const tidy = n => (n === null ? null : exact(n));
 const number = cell => {
   const v = value(cell);
   if (v === null || v === undefined || v === '') return null;
@@ -123,7 +123,7 @@ function readSheet(ws, costs) {
     };
     if (costs) readCost(item, costs.getRow(r - 4), row.getCell(lump ? at.amount : at.rate ?? at.amount));
     if (amount !== null) {
-      fileTotal = round2(fileTotal + amount);
+      fileTotal = exact(fileTotal + amount);
       if (Math.abs(amountOf(item) - amount) > 0.011) mismatched++;
     }
     items.push(item);
@@ -133,7 +133,7 @@ function readSheet(ws, costs) {
   if (!count) return null;
   const project = { ...info, items, ...(en ? { lang: 'en' } : {}) };
   for (const key of Object.keys(project)) if (project[key] === '') delete project[key];
-  const total = round2(items.reduce((sum, item) => sum + (isItem(item) ? amountOf(item) : 0), 0));
+  const total = exact(items.reduce((sum, item) => sum + (isItem(item) ? amountOf(item) : 0), 0));
   return { name: ws.name, project, count, total, fileTotal, mismatched };
 }
 

@@ -21,13 +21,13 @@ test('client file has only the BQ sheet, live formulas and no internal cost', as
   const wb = await open('client');
   assert.deepEqual(wb.worksheets.map(w => w.name), ['BQ']);
   const ws = wb.getWorksheet('BQ');
-  assert.deepEqual(ws.getCell('F6').value, { formula: 'ROUND(D6*E6,2)', result: 912 });
+  assert.deepEqual(ws.getCell('F6').value, { formula: 'D6*E6', result: 912 });
   assert.equal(ws.getCell('E7').value, 29.52);
   assert.equal(ws.getCell('D8').value, null);
   assert.equal(ws.getCell('F8').value, 1100);
   assert.equal(ws.getCell('B9').value, 'JUMLAH (RM)');
   assert.deepEqual(ws.getCell('F9').value, { formula: 'SUM(F6:F8)', result: 4403.12 });
-  assert.equal(ws.getCell('D6').numFmt, '#,##0.00');
+  assert.equal(ws.getCell('D6').numFmt, '#,##0.00####');
   assert.equal(ws.pageSetup.fitToWidth, 1);
   assert.equal(ws.pageSetup.paperSize, 9);
 });
@@ -37,7 +37,7 @@ test('full file links auto rates to the cost sheet', async () => {
   assert.deepEqual(wb.worksheets.map(w => w.name), ['BQ', 'Kos Dalaman']);
   assert.deepEqual(wb.getWorksheet('BQ').getCell('E7').value, { formula: "'Kos Dalaman'!G3", result: 29.52 });
   const kos = wb.getWorksheet('Kos Dalaman');
-  assert.deepEqual(kos.getCell('G3').value, { formula: 'ROUND((C3+D3+E3)*(1+F3/100),2)', result: 29.52 });
+  assert.deepEqual(kos.getCell('G3').value, { formula: '(C3+D3+E3)*(1+F3/100)', result: 29.52 });
   assert.equal(kos.getCell('J2').value.result, 1140);
 });
 

@@ -113,7 +113,7 @@ function formalLocation(raw) {
 function measureOf(dims, count) {
   if (count) return { unit: 'No', qty: count.n };
   if (!dims.length) return { unit: 'SUM', qty: null };
-  const qty = Math.round(dims.reduce((p, d) => p * inMetres(d), 1) * 1000) / 1000;
+  const qty = Math.round(dims.reduce((p, d) => p * inMetres(d), 1) * 1e8) / 1e8;
   return { unit: ['m', 'm²', 'm³'][dims.length - 1], qty };
 }
 

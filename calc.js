@@ -1,11 +1,12 @@
 // Kiraan BQ. Dikongsi oleh browser dan export Excel.
 const has = v => v !== undefined && v !== null && v !== '';
-export const round2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+// Tiada pembundaran; hanya buang hingar titik apung (0.1 × 3 = 0.30000000000000004).
+export const exact = n => Math.round(n * 1e8) / 1e8;
 export const isLump = item => item.unit === 'SUM';
 
 export function buildRate(build = {}) {
   const { mat = 0, labour = 0, mc = 0, pct = 0 } = build;
-  return round2((Number(mat) + Number(labour) + Number(mc)) * (1 + Number(pct) / 100));
+  return exact((Number(mat) + Number(labour) + Number(mc)) * (1 + Number(pct) / 100));
 }
 
 export function rateOf(item) {
@@ -14,30 +15,30 @@ export function rateOf(item) {
 
 export function amountOf(item) {
   const rate = rateOf(item);
-  return round2(isLump(item) ? rate : (Number(item.qty) || 0) * rate);
+  return exact(isLump(item) ? rate : (Number(item.qty) || 0) * rate);
 }
 
 export function subAmountOf(item) {
   if (!has(item.subRate)) return null;
-  if (isLump(item)) return round2(Number(item.subRate));
+  if (isLump(item)) return exact(Number(item.subRate));
   const qty = has(item.subQty) ? item.subQty : item.qty;
-  return round2((Number(qty) || 0) * Number(item.subRate));
+  return exact((Number(qty) || 0) * Number(item.subRate));
 }
 
 export function totals(items) {
   const t = { total: 0, sub: 0, compared: 0, ours: 0, theirs: 0, diff: 0, unpriced: 0 };
   for (const item of items) {
     const ours = amountOf(item), theirs = subAmountOf(item);
-    t.total = round2(t.total + ours);
+    t.total = exact(t.total + ours);
     if (theirs === null) continue;
-    t.sub = round2(t.sub + theirs);
+    t.sub = exact(t.sub + theirs);
     if (ours > 0) {
       t.compared++;
-      t.ours = round2(t.ours + ours);
-      t.theirs = round2(t.theirs + theirs);
+      t.ours = exact(t.ours + ours);
+      t.theirs = exact(t.theirs + theirs);
     } else t.unpriced++;
   }
-  t.diff = round2(t.ours - t.theirs);
+  t.diff = exact(t.ours - t.theirs);
   return t;
 }
 
@@ -88,7 +89,7 @@ export function layout(items) {
     if (lines.length === start && pages.length && element !== null && !heading) lines.push({ kind: 'repeat', index: element });
     if (heading) element = index;
     lines.push({ kind: 'row', index });
-    if (isItem(row)) { priced = true; amount = round2(amount + amountOf(row)); }
+    if (isItem(row)) { priced = true; amount = exact(amount + amountOf(row)); }
   });
   if (priced && pages.length) close(null);
   return { lines, pages };

@@ -6,6 +6,8 @@ import { readWorkbook } from './importer.js';
 
 const $ = id => document.getElementById(id);
 const money = n => n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Qty dan rate: tunjuk perpuluhan sebenar, jangan bundarkan.
+const precise = n => n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
 const META = ['company', 'title', 'client', 'date'];
 
 function el(tag, props = {}, ...children) {
@@ -59,7 +61,7 @@ function price() {
   $('rate-label').textContent = lump ? 'Harga lump sum (RM)' : 'Rate (RM)';
   $('subrate-label').textContent = lump ? 'Harga subkon (RM)' : 'Rate subkon (RM)';
   const item = draft();
-  $('built').textContent = `RM ${money(buildRate(item.build))}`;
+  $('built').textContent = `RM ${precise(buildRate(item.build))}`;
   $('rate').readOnly = item.auto;
   if (item.auto) $('rate').value = buildRate(item.build);
   $('amount').textContent = `RM ${money(amountOf(draft()))}`;
@@ -247,8 +249,8 @@ function render() {
         missing && el('p', { className: 'missing', textContent: 'Belum ada versi English. Tekan Edit untuk isi.' }),
         tools),
       el('td', { textContent: priced ? unitLabel(item.unit) : '' }),
-      number(priced && !isLump(item) ? money(item.qty ?? 0) : ''),
-      number(priced && !isLump(item) ? money(rateOf(item)) : ''),
+      number(priced && !isLump(item) ? precise(item.qty ?? 0) : ''),
+      number(priced && !isLump(item) ? precise(rateOf(item)) : ''),
       number(priced ? money(amountOf(item)) : ''));
   };
 
@@ -444,7 +446,7 @@ function sectionForm(type, index = null) {
 function libraryList(filter = '') {
   const found = library.items.filter(item => shown(item).toLowerCase().includes(filter.toLowerCase()));
   const items = el('ul', { className: 'list' }, ...found.map(item => el('li', {},
-    el('span', { textContent: `${shown(item)} (${unitLabel(item.unit)}, RM ${money(rateOf(item))})` }),
+    el('span', { textContent: `${shown(item)} (${unitLabel(item.unit)}, RM ${precise(rateOf(item))})` }),
     el('div', {},
       el('button', { textContent: 'Guna', onclick: () => { reset(); fill(item); $('dialog').close(); } }),
       el('button', { textContent: 'Buang', onclick: async () => { library.items.splice(library.items.indexOf(item), 1); await saveLibrary(); libraryList(filter); } })))));
