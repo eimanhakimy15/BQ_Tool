@@ -361,18 +361,22 @@ function showHome() {
   const names = store.list();
   $('projects').replaceChildren(...names.map(name => {
     const data = store.load(name);
-    const info = `${count(data.items ?? [])} item · RM ${money(totals(data.items ?? []).total)}${data.date ? ` · ${data.date}` : ''}`;
-    return el('li', {}, el('span', {}, name, el('small', { textContent: info })), el('div', {},
-      el('button', { type: 'button', textContent: 'Buka', onclick: () => { if (okToReplace()) openProject({ ...blank(), ...data, name }, `Dibuka: ${name}`); } }),
-      el('button', { type: 'button', textContent: 'Padam', className: 'del', onclick: () => {
-        if (!confirm(`Padam projek "${name}"? Tak boleh undo.`)) return;
-        store.remove(name);
-        if (project.name === name) { project.name = ''; keepDraft(); }
-        showHome();
-        say(`Projek "${name}" dipadam.`);
-      } })));
+    const items = data.items ?? [];
+    return el('li', {},
+      el('b', { textContent: name }),
+      el('strong', { textContent: `RM ${money(totals(items).total)}` }),
+      el('small', { textContent: `${count(items)} item${data.date ? ` · ${data.date}` : ''}` }),
+      el('div', {},
+        el('button', { type: 'button', textContent: 'Buka', onclick: () => { if (okToReplace()) openProject({ ...blank(), ...data, name }, `Dibuka: ${name}`); } }),
+        el('button', { type: 'button', textContent: 'Padam', className: 'del', onclick: () => {
+          if (!confirm(`Padam projek "${name}"? Tak boleh undo.`)) return;
+          store.remove(name);
+          if (project.name === name) { project.name = ''; keepDraft(); }
+          showHome();
+          say(`Projek "${name}" dipadam.`);
+        } })));
   }));
-  if (!names.length) $('projects').append(el('li', { textContent: 'Belum ada projek disimpan. Tekan "Simpan" dalam projek untuk simpan di sini.' }));
+  if (!names.length) $('projects').append(el('li', { className: 'none', textContent: 'Belum ada projek disimpan. Tekan "Simpan" dalam projek, nanti ia muncul di sini.' }));
   screen(true);
 }
 
@@ -482,6 +486,15 @@ $('import').onclick = () => $('excel-file').click();
 $('excel-file').onchange = async () => {
   const [file] = $('excel-file').files;
   $('excel-file').value = '';
+  if (file) await importExcel(file).catch(fail);
+};
+// Tarik dan lepas fail Excel di mana-mana pada skrin menu.
+$('home').ondragover = e => { e.preventDefault(); $('home').classList.add('dragging'); };
+$('home').ondragleave = e => { if (!$('home').contains(e.relatedTarget)) $('home').classList.remove('dragging'); };
+$('home').ondrop = async e => {
+  e.preventDefault();
+  $('home').classList.remove('dragging');
+  const [file] = e.dataTransfer.files;
   if (file) await importExcel(file).catch(fail);
 };
 $('backup').onclick = () => saveFile(new Blob([store.backup()], { type: 'application/json' }), `bq-backup-${new Date().toLocaleDateString('en-CA')}.json`);

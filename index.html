@@ -5,9 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BQ Tool</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="app.css?v=3">
+  <!-- Naikkan nombor v setiap kali push, supaya browser tak guna fail lama. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "./calc.js": "./calc.js?v=3",
+      "./describe.js": "./describe.js?v=3",
+      "./english.js": "./english.js?v=3",
+      "./excel.js": "./excel.js?v=3",
+      "./importer.js": "./importer.js?v=3",
+      "./store.js": "./store.js?v=3"
+    }
+  }
+  </script>
 </head>
-<body>
+<body class="at-home">
   <header class="bar">
     <h1>BQ Tool</h1>
     <p id="status" role="status"></p>
@@ -20,25 +33,53 @@
     </nav>
   </header>
 
-  <section id="home" class="home" hidden>
-    <h2>Nak buat apa?</h2>
-    <div class="start">
-      <button type="button" id="resume" class="go" hidden><b>Sambung kerja tadi</b><small id="resume-info"></small></button>
-      <button type="button" id="new"><b>Projek baharu</b><small>Mula BQ kosong</small></button>
-      <button type="button" id="import"><b>Import fail Excel</b><small>Baca BQ sedia ada (.xlsx)</small></button>
+  <section id="home" class="home">
+    <div class="hero">
+      <div class="hero-text">
+        <h2>Siapkan BQ tanpa mula dari kosong</h2>
+        <p>Taip kerja macam biasa, pilih ayat yang kemas, isi harga. Excel siap untuk client.</p>
+        <div class="start">
+          <button type="button" id="new" class="go"><b>Projek baharu</b><small>Mula BQ kosong</small></button>
+          <button type="button" id="import"><b>Import fail Excel</b><small>Atau tarik fail .xlsx ke sini</small></button>
+        </div>
+      </div>
+      <svg class="hero-art" viewBox="0 0 440 290" aria-hidden="true">
+        <g class="solid">
+          <path class="top" d="M70 105H300L380 55H150Z"/>
+          <path class="front" d="M70 105V185H300V105Z"/>
+          <path class="side" d="M300 105L380 55V135L300 185Z"/>
+          <path class="hole" d="M112 92H284L338 68H166Z"/>
+        </g>
+        <g class="dims">
+          <path d="M70 214H300"/><path d="M62 222L78 206M292 222L308 206"/>
+          <path d="M326 196L406 146"/><path d="M320 204L334 188M400 154L414 138"/>
+          <path d="M42 105V185"/><path d="M34 113L50 97M34 193L50 177"/>
+        </g>
+        <g class="values">
+          <text x="185" y="240" text-anchor="middle">19.0 m</text>
+          <text x="382" y="190">1.2 m</text>
+          <text x="32" y="150" text-anchor="end" transform="rotate(-90 26 145)">1.0 m</text>
+        </g>
+        <g class="tag"><rect x="150" y="256" width="190" height="30" rx="6"/><text x="245" y="276" text-anchor="middle">22.8 m³ × RM 40.00</text></g>
+      </svg>
     </div>
-    <h2>Projek disimpan</h2>
-    <ul id="projects" class="list"></ul>
-    <p class="note">Projek disimpan dalam browser ni sahaja. Muat turun backup selalu, terutama sebelum clear data browser atau tukar PC.</p>
-    <div class="actions">
-      <button type="button" id="backup">Muat turun backup</button>
-      <button type="button" id="restore">Masukkan backup</button>
+    <div class="home-body">
+      <button type="button" id="resume" class="resume" hidden><span><b>Sambung kerja tadi</b><small id="resume-info"></small></span><span class="open">Buka semula</span></button>
+      <h2>Projek disimpan</h2>
+      <ul id="projects" class="cards"></ul>
+      <div class="keep-safe">
+        <p>Projek disimpan dalam browser ni sahaja. Muat turun backup selalu, terutama sebelum clear data browser atau tukar PC.</p>
+        <div class="actions">
+          <button type="button" id="backup">Muat turun backup</button>
+          <button type="button" id="restore">Masukkan backup</button>
+        </div>
+      </div>
     </div>
     <input type="file" id="excel-file" accept=".xlsx" hidden>
     <input type="file" id="backup-file" accept=".json,application/json" hidden>
   </section>
 
-  <main>
+  <main hidden>
     <form id="composer" class="composer" autocomplete="off">
       <h2 id="composer-title">Item baru</h2>
       <label for="raw">Taip kerja macam biasa</label>
@@ -123,6 +164,6 @@
     <div id="dialog-body"></div>
   </dialog>
   <script src="vendor/exceljs.min.js" defer></script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>
