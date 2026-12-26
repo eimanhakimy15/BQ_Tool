@@ -167,3 +167,14 @@ body.at-home .bar { border-bottom: 0; }
 .home.dragging .hero { outline: 4px dashed var(--marker); outline-offset: -12px; }
 @media (max-width: 800px) { .hero { grid-template-columns: minmax(0, 1fr); padding-top: 32px; } .start button { flex: 1; } }
 body.at-home .bar nav { display: none; }
+
+body:has(#login:not([hidden])) { background: var(--deep); }
+.account { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-left: auto; }
+.login { display: grid; place-items: center; min-height: calc(100vh - 64px); padding: 24px; background-color: var(--deep);
+  background-image: linear-gradient(#ffffff12 1px, transparent 1px), linear-gradient(90deg, #ffffff12 1px, transparent 1px); background-size: 24px 24px; }
+.login-card { width: min(420px, 100%); background: var(--paper); border-radius: 16px; border-top: 6px solid var(--marker); padding: 32px; display: grid; gap: 14px; text-align: center; box-shadow: 0 24px 70px #0007; }
+.login-card h2 { font-size: 28px; }
+.login-card p { margin: 0; }
+.login-card .small { font-size: 12.5px; color: var(--soft); }
+.google { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 12px; font-weight: 700; font-size: 16px; border-radius: 10px; }
+button.link { border: 0; background: none; color: var(--soft); text-decoration: underline; font-size: 13px; font-weight: 400; }

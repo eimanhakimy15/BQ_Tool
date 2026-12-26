@@ -3,6 +3,8 @@ import { amountOf, buildRate, subAmountOf, rateOf, totals, isLump, isItem, label
 import { createStore } from './store.js';
 import { workbookBuffer } from './excel.js';
 import { readWorkbook } from './importer.js';
+import { createDrive } from './drive.js';
+import { configured, user, signIn, signOut, token } from './google.js';
 
 const $ = id => document.getElementById(id);
 const money = n => n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -19,6 +21,20 @@ function el(tag, props = {}, ...children) {
 const blank = () => ({ name: '', items: [], company: localStorage.getItem('bq.company') ?? '', title: '', client: '', date: new Date().toLocaleDateString('en-CA'), dirty: false });
 let project = { ...blank(), ...JSON.parse(localStorage.getItem('bq.draft') ?? 'null') };
 const store = createStore(localStorage);
+const drive = createDrive({ getToken: token });
+const today = () => new Date().toLocaleDateString('en-CA');
+const summary = (name, data) => ({ name, count: (data.items ?? []).filter(isItem).length, total: totals(data.items ?? []).total, date: data.date ?? '' });
+const local = {
+  list: async () => store.list().map(name => summary(name, store.load(name))),
+  load: async name => store.load(name),
+  save: async (name, data) => store.save(name, data),
+  remove: async name => store.remove(name),
+  saveLibrary: async value => store.saveLibrary(value),
+};
+// cloud = sedang guna Google Drive (kekal walaupun token tamat; ia minta login semula).
+let cloud = Boolean(user());
+const repo = () => (cloud ? drive : local);
+const emptyLibrary = () => ({ items: [], dictionary: {} });
 let library = { items: [], dictionary: {} };
 let choice = 'standard', off = [], editing = null;
 // Description item yang sedang disunting, satu untuk setiap bahasa.
@@ -299,16 +315,26 @@ function loadMeta() {
 
 /* ---------- Simpan, buka, export ---------- */
 
-const saveLibrary = async () => store.saveLibrary(library);
+const saveLibrary = async () => repo().saveLibrary(library);
 
+// Pulangkan nama yang disimpan, atau null kalau dibatalkan.
 async function save() {
-  const name = (project.name || prompt('Nama projek untuk disimpan:', project.title || 'Projek BQ') || '').trim();
-  if (!name) return;
-  if (!project.name && store.list().includes(name) && !confirm(`Projek "${name}" dah ada. Ganti?`)) return;
-  const { dirty, ...data } = project;
-  project.name = store.save(name, { ...data, name });
-  keepDraft(false);
-  say(`Disimpan dalam browser ni sebagai "${project.name}".`);
+  if (cloud) await token(); // popup login mesti dibuka selagi klik masih "hidup"
+  const current = project;
+  const name = (current.name || prompt('Nama projek untuk disimpan:', current.title || 'Projek BQ') || '').trim().slice(0, 80);
+  if (!name) return null;
+  if (!current.name && (await repo().list()).some(p => p.name === name) && !confirm(`Projek "${name}" dah ada. Ganti?`)) return null;
+  const { dirty, ...data } = current;
+  const sent = JSON.stringify(data);
+  say('Menyimpan…');
+  await repo().save(name, { ...data, name }, today());
+  current.name = name;
+  // Kalau ada perubahan masa tengah simpan, ia masih dikira belum disimpan.
+  const { dirty: now, name: ignored, ...after } = current;
+  const { name: before, ...start } = JSON.parse(sent);
+  if (current === project) keepDraft(JSON.stringify(after) !== JSON.stringify(start));
+  say(cloud ? `Disimpan ke Drive: BQ TOOL / ${name} / ${today()}` : `Disimpan dalam browser ni sebagai "${name}".`);
+  return name;
 }
 
 function saveFile(blob, filename) {
@@ -320,14 +346,22 @@ function saveFile(blob, filename) {
 async function download(mode) {
   if (!project.items.length) return say('BQ masih kosong. Masukkan sekurang-kurangnya satu item.');
   if (!window.ExcelJS) throw new Error('Komponen Excel belum siap dimuatkan. Cuba sekali lagi');
+  if (cloud) await token();
   const names = labels(project.items);
   const untranslated = lang() === 'en' ? project.items.map((item, i) => (isItem(item) && !item.descEn ? names[i] : null)).filter(Boolean) : [];
   if (untranslated.length && !confirm(`Item ${untranslated.join(', ')} belum ada versi English dan akan keluar dalam Bahasa Melayu. Teruskan?`)) return;
   const buffer = await workbookBuffer(window.ExcelJS, project, mode);
-  const stem = (project.title || 'BQ').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'BQ';
+  // Projek disimpan sekali supaya data dan Excel duduk dalam folder yang sama.
+  const name = cloud ? await save() : null;
+  const stem = (project.title || project.name || 'BQ').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'BQ';
   const filename = `${stem}${lang() === 'en' ? ' (EN)' : ''}${mode === 'full' ? ' (DALAMAN)' : ''}.xlsx`;
-  saveFile(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename);
-  say(`Excel dimuat turun: ${filename}`);
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  saveFile(blob, filename);
+  if (!cloud) return say(`Excel dimuat turun: ${filename}`);
+  if (!name) return say(`Excel dimuat turun ke PC sahaja: ${filename}`);
+  say('Memuat naik Excel ke Drive…');
+  await drive.upload(name, today(), filename, blob);
+  say(`Excel dimuat turun dan disimpan ke Drive: BQ TOOL / ${name} / ${today()} / ${filename}`);
 }
 
 function show(title, ...content) {
@@ -338,10 +372,15 @@ function show(title, ...content) {
 
 /* ---------- Skrin menu ---------- */
 
-function screen(home) {
-  $('home').hidden = !home;
-  document.querySelector('main').hidden = home;
-  document.body.classList.toggle('at-home', home);
+function screen(view) {
+  $('login').hidden = view !== 'login';
+  $('home').hidden = view !== 'home';
+  document.querySelector('main').hidden = view !== 'editor';
+  document.body.classList.toggle('at-home', view !== 'editor');
+  const who = cloud ? user()?.name ?? '' : '';
+  $('who').textContent = who;
+  $('signout').hidden = !cloud || view === 'login';
+  $('signin-again').hidden = cloud || !configured || view === 'login';
   window.scrollTo(0, 0);
 }
 
@@ -352,34 +391,107 @@ function openProject(next, message) {
   keepDraft(next.dirty);
   reset(); loadMeta(); render();
   $('dialog').close();
-  screen(false);
+  screen('editor');
   say(message);
 }
 
-function showHome() {
-  const count = items => items.filter(isItem).length;
+const card = ({ name, count, total, date }) => el('li', {},
+  el('b', { textContent: name }),
+  el('strong', { textContent: `RM ${money(total)}` }),
+  el('small', { textContent: `${count} item${date ? ` · ${date}` : ''}` }),
+  el('div', {},
+    el('button', { type: 'button', textContent: 'Buka', onclick: async () => {
+      if (!okToReplace()) return;
+      try {
+        if (cloud) await token();
+        say('Membuka…');
+        const data = await repo().load(name);
+        if (!data) throw new Error(`Fail projek "${name}" tak dijumpai dalam Drive`);
+        openProject({ ...blank(), ...data, name }, `Dibuka: ${name}`);
+      } catch (error) { fail(error); }
+    } }),
+    el('button', { type: 'button', textContent: 'Padam', className: 'del', onclick: async () => {
+      const question = cloud ? `Buang projek "${name}"? Folder dia masuk Trash Google Drive.` : `Padam projek "${name}"? Tak boleh undo.`;
+      if (!confirm(question)) return;
+      try {
+        if (cloud) await token();
+        await repo().remove(name);
+        if (project.name === name) { project.name = ''; keepDraft(); }
+        say(`Projek "${name}" dipadam.`);
+        await showHome();
+      } catch (error) { fail(error); }
+    } })));
+
+const note = text => el('li', { className: 'none', textContent: text });
+let visit = 0;
+
+async function showHome() {
+  const mine = ++visit;
+  screen('home');
   $('resume').hidden = !project.items.length;
-  $('resume-info').textContent = `${project.name || project.title || 'Belum disimpan'} · ${count(project.items)} item`;
-  const names = store.list();
-  $('projects').replaceChildren(...names.map(name => {
-    const data = store.load(name);
-    const items = data.items ?? [];
-    return el('li', {},
-      el('b', { textContent: name }),
-      el('strong', { textContent: `RM ${money(totals(items).total)}` }),
-      el('small', { textContent: `${count(items)} item${data.date ? ` · ${data.date}` : ''}` }),
-      el('div', {},
-        el('button', { type: 'button', textContent: 'Buka', onclick: () => { if (okToReplace()) openProject({ ...blank(), ...data, name }, `Dibuka: ${name}`); } }),
-        el('button', { type: 'button', textContent: 'Padam', className: 'del', onclick: () => {
-          if (!confirm(`Padam projek "${name}"? Tak boleh undo.`)) return;
-          store.remove(name);
-          if (project.name === name) { project.name = ''; keepDraft(); }
-          showHome();
-          say(`Projek "${name}" dipadam.`);
-        } })));
-  }));
-  if (!names.length) $('projects').append(el('li', { className: 'none', textContent: 'Belum ada projek disimpan. Tekan "Simpan" dalam projek, nanti ia muncul di sini.' }));
-  screen(true);
+  $('resume-info').textContent = `${project.name || project.title || 'Belum disimpan'} · ${project.items.filter(isItem).length} item`;
+  $('where').textContent = cloud
+    ? 'Projek disimpan dalam Google Drive kau, dalam folder BQ TOOL.'
+    : 'Projek disimpan dalam browser ni sahaja. Muat turun backup selalu, terutama sebelum clear data browser atau tukar PC.';
+  $('backup-tools').hidden = cloud;
+  $('upload-local').hidden = true;
+  $('projects').replaceChildren(note('Memuatkan projek…'));
+  let found;
+  try { found = await repo().list(); } catch (error) {
+    if (mine === visit) $('projects').replaceChildren(note(`Tak dapat baca senarai projek: ${error.message}`));
+    return;
+  }
+  if (mine !== visit) return;
+  $('projects').replaceChildren(...found.map(card));
+  if (!found.length) $('projects').append(note('Belum ada projek disimpan. Tekan "Simpan" dalam projek, nanti ia muncul di sini.'));
+  if (cloud) {
+    const waiting = store.list().filter(name => !found.some(p => p.name === name));
+    $('upload-local').hidden = !waiting.length;
+    $('upload-local').textContent = `Naikkan ${waiting.length} projek dari browser ni ke Drive`;
+    $('upload-local').onclick = async () => {
+      try {
+        await token();
+        for (const name of waiting) { say(`Memuat naik ${name}…`); await drive.save(name, store.load(name), today()); }
+        say(`${waiting.length} projek dah naik ke Drive.`);
+        await showHome();
+      } catch (error) { fail(error); }
+    };
+  }
+}
+
+// Lepas login (atau pilih tanpa login): muatkan senarai item dan buka menu.
+async function enter() {
+  try {
+    if (cloud) {
+      const owner = localStorage.getItem('bq.owner');
+      // PC dikongsi: jangan tunjuk draf orang lain.
+      if (owner && owner !== user().email) { project = blank(); keepDraft(false); }
+      localStorage.setItem('bq.owner', user().email);
+      library = (await drive.loadLibrary()) ?? emptyLibrary();
+    } else library = store.library();
+    reset(); loadMeta(); render();
+    await showHome();
+  } catch (error) { screen('home'); fail(error); }
+}
+
+async function logIn() {
+  try {
+    await signIn();
+    cloud = true;
+    sessionStorage.removeItem('bq.offline');
+    say('');
+    await enter();
+  } catch (error) { fail(error); }
+}
+
+function logOut() {
+  if (!okToReplace()) return;
+  signOut();
+  cloud = false;
+  library = emptyLibrary();
+  project = blank(); keepDraft(false); reset(); loadMeta(); render();
+  say('Dah log keluar.');
+  screen('login');
 }
 
 function useSheet(sheet) {
@@ -481,8 +593,12 @@ $('keep').onclick = async () => {
 };
 $('cancel').onclick = () => { reset(); render(); };
 for (const key of META) $(key).oninput = () => { project[key] = $(key).value; keepDraft(); };
-$('menu').onclick = () => { try { showHome(); } catch (error) { fail(error); } };
-$('resume').onclick = () => screen(false);
+$('menu').onclick = () => showHome().catch(fail);
+$('resume').onclick = () => screen('editor');
+$('google').onclick = logIn;
+$('signin-again').onclick = logIn;
+$('signout').onclick = logOut;
+$('offline').onclick = () => { sessionStorage.setItem('bq.offline', '1'); enter(); };
 $('new').onclick = () => { if (okToReplace()) openProject(blank(), 'Projek baru.'); };
 $('import').onclick = () => $('excel-file').click();
 $('excel-file').onchange = async () => {
@@ -508,7 +624,7 @@ $('backup-file').onchange = async () => {
   try {
     const count = store.restore(await file.text());
     library = store.library();
-    compose(); showHome();
+    compose(); await showHome();
     say(`Backup dimuatkan: ${count} projek.`);
   } catch (error) { fail(error); }
 };
@@ -533,4 +649,5 @@ $('examples').replaceChildren(...[
 loadMeta();
 reset();
 render();
-try { library = store.library(); compose(); showHome(); } catch (error) { fail(error); }
+if (configured && !cloud && !sessionStorage.getItem('bq.offline')) screen('login');
+else enter();
