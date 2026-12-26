@@ -1,0 +1,332 @@
+import { analyse, suggest, dimensionLabels } from './describe.js';
+import { amountOf, buildRate, subAmountOf, rateOf, totals, isLump } from './calc.js';
+import { createStore } from './store.js';
+import { workbookBuffer } from './excel.js';
+
+const $ = id => document.getElementById(id);
+const money = n => n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const letter = i => (i < 26 ? '' : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
+const META = ['company', 'title', 'client', 'date'];
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+const blank = () => ({ name: '', items: [], company: localStorage.getItem('bq.company') ?? '', title: '', client: '', date: new Date().toLocaleDateString('en-CA'), dirty: false });
+let project = { ...blank(), ...JSON.parse(localStorage.getItem('bq.draft') ?? 'null') };
+const store = createStore(localStorage);
+let library = { items: [], dictionary: {} };
+let choice = 'standard', off = [], editing = null;
+
+function say(message, action) {
+  $('status').replaceChildren(message, action ? el('button', { textContent: action.label, onclick: action.run, type: 'button' }) : '');
+}
+const fail = error => say(`Tak berjaya: ${error.message}`);
+
+function keepDraft(dirty = true) {
+  project.dirty = dirty;
+  localStorage.setItem('bq.draft', JSON.stringify(project));
+  localStorage.setItem('bq.company', project.company);
+}
+
+/* ---------- Composer ---------- */
+
+function draft() {
+  const unit = $('unit').value;
+  return {
+    raw: $('raw').value, desc: $('desc').value.trim(), unit,
+    qty: unit === 'SUM' || $('qty').value === '' ? null : Number($('qty').value),
+    rate: Number($('rate').value) || 0,
+    auto: $('auto').checked,
+    build: { mat: Number($('mat').value) || 0, labour: Number($('labour').value) || 0, mc: Number($('mc').value) || 0, pct: Number($('pct').value) || 0 },
+    subQty: $('subQty').value === '' ? null : Number($('subQty').value),
+    subRate: $('subRate').value === '' ? null : Number($('subRate').value),
+  };
+}
+
+function price() {
+  const lump = $('unit').value === 'SUM';
+  $('qty-field').style.visibility = lump ? 'hidden' : 'visible';
+  $('subQty').disabled = lump;
+  $('rate-label').textContent = lump ? 'Harga lump sum (RM)' : 'Rate (RM)';
+  $('subrate-label').textContent = lump ? 'Harga subkon (RM)' : 'Rate subkon (RM)';
+  const item = draft();
+  $('built').textContent = `RM ${money(buildRate(item.build))}`;
+  $('rate').readOnly = item.auto;
+  if (item.auto) $('rate').value = buildRate(item.build);
+  $('amount').textContent = `RM ${money(amountOf(draft()))}`;
+}
+
+function drawing(a) {
+  const figure = $('drawing');
+  figure.hidden = !a.dims.length;
+  if (figure.hidden) return;
+  const d = dimensionLabels(a).map(x => `${x.label} ${x.text}`);
+  const line = (x1, y1, x2, y2) => `<path d="M${x1} ${y1}L${x2} ${y2}" marker-start="url(#tick)" marker-end="url(#tick)" stroke="#f2b705"/>`;
+  const shape = d.length === 3
+    ? '<path d="M80 55H270L320 28H130ZM80 55V115H270V55M270 115L320 88V28"/>' + line(80, 132, 270, 132) + line(284, 122, 334, 95) + line(62, 55, 62, 115)
+    : d.length === 2 ? '<path d="M70 95L130 40H330L270 95Z"/>' + line(70, 115, 270, 115) + line(52, 89, 112, 34)
+    : line(70, 75, 330, 75);
+  const at = d.length === 3 ? [[175, 150, 'middle'], [318, 120, 'start'], [54, 89, 'end']]
+    : d.length === 2 ? [[170, 134, 'middle'], [74, 54, 'end']] : [[200, 100, 'middle']];
+  // Nilai dalam teks hanya nombor dan label tetap daripada parser, bukan HTML user.
+  figure.innerHTML = `<svg viewBox="-30 0 465 160" role="img" aria-label="Lakaran ukuran">
+    <defs><marker id="tick" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 8L8 2" stroke="#f2b705" stroke-width="1.8"/></marker></defs>
+    <g fill="none" stroke="#fff" stroke-width="1.6">${shape}</g>
+    <g fill="#fff" font-size="13" font-weight="600">${d.map((t, i) => `<text x="${at[i][0]}" y="${at[i][1]}" text-anchor="${at[i][2]}">${t}</text>`).join('')}</g></svg>`;
+  if (a.measure.qty !== null) figure.append(el('figcaption', { textContent: a.count ? `Bilangan: ${a.count.n} ${a.count.unit}` : `Kuantiti dikira: ${a.measure.qty} ${a.measure.unit}` }));
+}
+
+function notes(a) {
+  const list = a.warnings.map(w => el('p', { className: 'note', textContent: w }));
+  for (const word of a.unknown.slice(0, 3)) {
+    const input = el('input', { placeholder: 'ejaan atau perkataan formal', ariaLabel: `Ganti "${word}" dengan` });
+    const teach = async () => {
+      if (!input.value.trim()) return input.focus();
+      library.dictionary[word] = input.value.trim().toLowerCase();
+      await saveLibrary().catch(fail);
+      compose();
+    };
+    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); teach(); } };
+    list.push(el('div', { className: 'note' }, `Saya tak kenal "${word}". Ia dikekalkan. Kalau salah eja, ajar saya:`,
+      el('div', { className: 'teach' }, input, el('button', { type: 'button', textContent: 'Tambah ke kamus', onclick: teach }))));
+  }
+  $('notes').replaceChildren(...list);
+}
+
+// Dipanggil bila ayat taip, pilihan cadangan atau skop berubah.
+function compose() {
+  const raw = $('raw').value;
+  const a = analyse(raw, library);
+  drawing(a);
+  notes(a);
+  const options = suggest(raw, { ...library, off });
+  $('suggestions').replaceChildren(...options.map(o => el('button', {
+    type: 'button', className: 'suggestion', role: 'radio', ariaChecked: String(o.id === choice),
+    onclick: () => { choice = o.id; compose(); },
+  }, el('b', {}, o.label, el('small', { textContent: o.hint })), o.text)));
+  const picked = options.find(o => o.id === choice);
+  if (picked) $('desc').value = picked.text;
+
+  $('additions').hidden = !options.length || choice === 'ringkas';
+  $('additions').querySelector('.chips').replaceChildren(...a.additions.map(x => el('label', {},
+    el('input', { type: 'checkbox', checked: !off.includes(x.key), onchange: e => { off = e.target.checked ? off.filter(k => k !== x.key) : [...off, x.key]; compose(); } }),
+    x.phrase)));
+  return a;
+}
+
+function typed() {
+  off = [];
+  const a = compose();
+  if (!a.empty) {
+    $('unit').value = a.measure.unit;
+    $('qty').value = a.measure.qty ?? '';
+  }
+  price();
+}
+
+function fill(item) {
+  $('raw').value = item.raw ?? '';
+  off = [];
+  choice = 'standard';
+  compose();
+  // Guna description yang disimpan, bukan yang dijana semula.
+  $('desc').value = item.desc ?? '';
+  $('suggestions').querySelectorAll('button').forEach(b => { b.ariaChecked = 'false'; });
+  $('unit').value = item.unit ?? 'SUM';
+  $('qty').value = item.qty ?? '';
+  $('rate').value = item.rate || '';
+  $('auto').checked = Boolean(item.auto);
+  for (const key of ['mat', 'labour', 'mc']) $(key).value = item.build?.[key] || '';
+  $('pct').value = item.build?.pct ?? 20;
+  $('subQty').value = item.subQty ?? '';
+  $('subRate').value = item.subRate ?? '';
+  $('cost').open = Boolean(item.auto);
+  $('subcon').open = item.subRate !== null && item.subRate !== undefined;
+  price();
+}
+
+function reset() {
+  editing = null;
+  $('composer').reset();
+  off = [];
+  choice = 'standard';
+  compose();
+  price();
+  $('composer-title').textContent = 'Item baru';
+  $('add').textContent = 'Masukkan ke BQ';
+  $('cancel').hidden = true;
+}
+
+/* ---------- Helaian BQ ---------- */
+
+function render() {
+  const rows = project.items.map((item, i) => {
+    const tool = (text, run, className = '') => el('button', { type: 'button', textContent: text, onclick: run, className });
+    const move = to => {
+      project.items.splice(to, 0, ...project.items.splice(i, 1));
+      if (editing !== null) reset();
+      keepDraft(); render();
+    };
+    return el('tr', { className: editing === i ? 'editing' : '' },
+      el('td', { textContent: letter(i) }),
+      el('td', {}, el('p', { textContent: item.desc }), el('div', { className: 'tools' },
+        tool('Edit', () => { editing = i; fill(item); $('composer-title').textContent = `Edit item ${letter(i)}`; $('add').textContent = 'Simpan perubahan'; $('cancel').hidden = false; render(); $('composer').scrollIntoView({ behavior: 'smooth' }); }),
+        tool('Salin', () => { project.items.splice(i + 1, 0, structuredClone(item)); reset(); keepDraft(); render(); }),
+        i > 0 && tool('Naik', () => move(i - 1)),
+        i < project.items.length - 1 && tool('Turun', () => move(i + 1)),
+        tool('Padam', () => {
+          const [gone] = project.items.splice(i, 1);
+          reset(); keepDraft(); render();
+          say(`Item ${letter(i)} dipadam. `, { label: 'Undo', run: () => { project.items.splice(i, 0, gone); keepDraft(); render(); say('Item dikembalikan.'); } });
+        }, 'del'))),
+      el('td', { textContent: item.unit }),
+      el('td', { className: 'n', textContent: isLump(item) ? '' : money(item.qty ?? 0) }),
+      el('td', { className: 'n', textContent: isLump(item) ? '' : money(rateOf(item)) }),
+      el('td', { className: 'n', textContent: money(amountOf(item)) }));
+  });
+  $('rows').replaceChildren(...rows);
+  $('empty').hidden = project.items.length > 0;
+  const t = totals(project.items);
+  $('total').textContent = money(t.total);
+
+  const priced = project.items.some(item => subAmountOf(item) !== null);
+  $('compare').hidden = !priced;
+  if (priced) {
+    const pair = (label, value) => [el('dt', { textContent: label }), el('dd', { textContent: `RM ${money(value)}` })];
+    $('compare').replaceChildren(
+      el('strong', { textContent: `Banding subkon (${t.compared} item ada dua-dua harga)` }),
+      el('dl', {}, ...pair('Harga kita', t.ours), ...pair('Harga subkon', t.theirs), ...pair(t.diff >= 0 ? 'Kita lebih tinggi sebanyak' : 'Kita lebih rendah sebanyak', Math.abs(t.diff))),
+      t.unpriced ? el('p', { className: 'note', textContent: `${t.unpriced} item ada harga subkon tapi harga kita masih kosong. Ia tak dikira dalam perbandingan.` }) : '');
+  }
+}
+
+function loadMeta() { for (const key of META) $(key).value = project[key] ?? ''; }
+
+/* ---------- Simpan, buka, export ---------- */
+
+const saveLibrary = async () => store.saveLibrary(library);
+
+async function save() {
+  const name = (project.name || prompt('Nama projek untuk disimpan:', project.title || 'Projek BQ') || '').trim();
+  if (!name) return;
+  if (!project.name && store.list().includes(name) && !confirm(`Projek "${name}" dah ada. Ganti?`)) return;
+  const { dirty, ...data } = project;
+  project.name = store.save(name, { ...data, name });
+  keepDraft(false);
+  say(`Disimpan dalam browser ni sebagai "${project.name}".`);
+}
+
+function saveFile(blob, filename) {
+  const link = el('a', { href: URL.createObjectURL(blob), download: filename });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function download(mode) {
+  if (!project.items.length) return say('BQ masih kosong. Masukkan sekurang-kurangnya satu item.');
+  if (!window.ExcelJS) throw new Error('Komponen Excel belum siap dimuatkan. Cuba sekali lagi');
+  const buffer = await workbookBuffer(window.ExcelJS, project, mode);
+  const stem = (project.title || 'BQ').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'BQ';
+  const filename = `${stem}${mode === 'full' ? ' (DALAMAN)' : ''}.xlsx`;
+  saveFile(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename);
+  say(`Excel dimuat turun: ${filename}`);
+}
+
+function show(title, ...content) {
+  $('dialog-title').textContent = title;
+  $('dialog-body').replaceChildren(...content);
+  if (!$('dialog').open) $('dialog').showModal();
+}
+
+function openList() {
+  const names = store.list();
+  const picker = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  picker.onchange = async () => {
+    try {
+      const count = store.restore(await picker.files[0].text());
+      library = store.library();
+      compose();
+      openList();
+      say(`Backup dimuatkan: ${count} projek.`);
+    } catch (error) { $('dialog').close(); fail(error); }
+  };
+  const list = names.length ? el('ul', { className: 'list' }, ...names.map(name => el('li', {}, el('span', { textContent: name }), el('button', {
+    textContent: 'Buka',
+    onclick: () => {
+      if (project.dirty && project.items.length && !confirm('Perubahan belum disimpan akan hilang. Teruskan?')) return;
+      project = { ...blank(), ...store.load(name), name };
+      keepDraft(false); reset(); loadMeta(); render(); $('dialog').close(); say(`Dibuka: ${name}`);
+    },
+  })))) : el('p', { textContent: 'Belum ada projek disimpan dalam browser ni.' });
+  show('Buka projek', list,
+    el('p', { className: 'note', textContent: 'Projek disimpan dalam browser ni sahaja. Muat turun backup selalu, terutama sebelum clear data browser atau tukar PC.' }),
+    el('div', { className: 'actions' },
+      el('button', { textContent: 'Muat turun backup', onclick: () => saveFile(new Blob([store.backup()], { type: 'application/json' }), `bq-backup-${new Date().toLocaleDateString('en-CA')}.json`) }),
+      el('button', { textContent: 'Masukkan backup', onclick: () => picker.click() })),
+    picker);
+}
+
+function libraryList(filter = '') {
+  const found = library.items.filter(item => item.desc.toLowerCase().includes(filter.toLowerCase()));
+  const items = el('ul', { className: 'list' }, ...found.map(item => el('li', {},
+    el('span', { textContent: `${item.desc} (${item.unit}, RM ${money(rateOf(item))})` }),
+    el('div', {},
+      el('button', { textContent: 'Guna', onclick: () => { reset(); fill(item); $('dialog').close(); } }),
+      el('button', { textContent: 'Buang', onclick: async () => { library.items.splice(library.items.indexOf(item), 1); await saveLibrary(); libraryList(filter); } })))));
+  if (!found.length) items.append(el('li', { textContent: library.items.length ? 'Tak jumpa.' : 'Senarai kosong. Isi satu item, lepas tu tekan "Simpan ke senarai item".' }));
+  const words = Object.entries(library.dictionary);
+  const search = el('input', { type: 'search', placeholder: 'Cari description', value: filter, ariaLabel: 'Cari', oninput: e => { libraryList(e.target.value); $('dialog-body').querySelector('input').focus(); } });
+  show('Senarai item', search, items,
+    words.length ? el('h2', { textContent: 'Kamus saya' }) : '',
+    el('ul', { className: 'list' }, ...words.map(([from, to]) => el('li', {}, el('span', { textContent: `${from} → ${to}` }),
+      el('button', { textContent: 'Buang', onclick: async () => { delete library.dictionary[from]; await saveLibrary(); libraryList(filter); } })))));
+}
+
+/* ---------- Sambungan ---------- */
+
+$('raw').oninput = typed;
+$('composer').addEventListener('input', e => { if (e.target.id !== 'raw') price(); });
+$('composer').onsubmit = e => {
+  e.preventDefault();
+  const item = draft();
+  if (!item.desc) { $('desc').focus(); return say('Description masih kosong.'); }
+  const at = editing ?? project.items.length;
+  project.items.splice(at, editing === null ? 0 : 1, item);
+  reset(); keepDraft(); render();
+  say(`Item ${letter(at)} disimpan dalam BQ.`);
+  $('raw').focus();
+};
+$('keep').onclick = async () => {
+  const item = draft();
+  if (!item.desc) return say('Description masih kosong.');
+  library.items = [...library.items.filter(x => x.desc !== item.desc), item];
+  await saveLibrary().then(() => say('Disimpan dalam senarai item.'), fail);
+};
+$('cancel').onclick = () => { reset(); render(); };
+for (const key of META) $(key).oninput = () => { project[key] = $(key).value; keepDraft(); };
+$('new').onclick = () => {
+  if (project.dirty && project.items.length && !confirm('Perubahan belum disimpan akan hilang. Mula projek baru?')) return;
+  project = blank(); keepDraft(false); reset(); loadMeta(); render(); say('Projek baru.');
+};
+$('save').onclick = () => save().catch(fail);
+$('open').onclick = () => { try { openList(); } catch (error) { fail(error); } };
+$('library').onclick = () => libraryList();
+$('export-client').onclick = () => download('client').catch(fail);
+$('export-full').onclick = () => download('full').catch(fail);
+$('close').onclick = () => $('dialog').close();
+
+$('examples').replaceChildren(...[
+  ['Parit', 'korek parit tanah 19m x 1.2m x 1.0 depan jalan, buang tanah lebih'],
+  ['Telaga', 'korek lubang telaga air 600mm x 600mm x 1.5m 3 lubang'],
+  ['Rumput', 'tanam rumput 45m x 1.8m kat tepi longkang'],
+  ['Longkang', 'angkat longkang batu 6 biji letak tepi kubur cat epoxy'],
+  ['Pagar', 'bina pagar tiang keluli rantai plastik tepi kubur, cat dan konkrit'],
+].map(([name, text]) => el('button', { type: 'button', textContent: name, onclick: () => { $('raw').value = text; choice = 'standard'; typed(); } })));
+
+loadMeta();
+reset();
+render();
+try { library = store.library(); compose(); } catch (error) { fail(error); }

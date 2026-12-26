@@ -1,0 +1,4 @@
+node_modules/
+bq-backup-*.json
+*.xlsx
+.claude/

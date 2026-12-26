@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BQ Tool</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>BQ Tool</h1>
+    <p id="status" role="status"></p>
+    <nav>
+      <button id="new">Projek baru</button>
+      <button id="open">Buka</button>
+      <button id="library">Senarai item</button>
+      <button id="save">Simpan</button>
+      <button id="export-full" title="Ada sheet Kos Dalaman. Jangan hantar pada client.">Excel penuh (dalaman)</button>
+      <button id="export-client" class="go">Excel untuk client</button>
+    </nav>
+  </header>
+
+  <main>
+    <form id="composer" class="composer" autocomplete="off">
+      <h2 id="composer-title">Item baru</h2>
+      <label for="raw">Taip kerja macam biasa</label>
+      <textarea id="raw" rows="3" placeholder="cth: korek parit 19m x 1.2m x 1.0 depan jalan, buang tanah lebih"></textarea>
+      <div id="examples" class="chips"></div>
+
+      <figure id="drawing" class="drawing" hidden></figure>
+      <div id="notes"></div>
+
+      <div id="suggestions" class="suggestions" role="radiogroup" aria-label="Cadangan description"></div>
+      <fieldset id="additions" class="additions" hidden>
+        <legend>Skop tambahan (masuk dalam harga)</legend>
+        <div class="chips"></div>
+      </fieldset>
+
+      <label for="desc">Description dalam BQ</label>
+      <textarea id="desc" rows="5" placeholder="Pilih cadangan di atas, atau taip sendiri."></textarea>
+
+      <div class="numbers">
+        <label>Unit
+          <select id="unit"><option>No</option><option>unit</option><option>keping</option><option>m</option><option>m²</option><option>m³</option><option>kg</option><option>SUM</option></select>
+        </label>
+        <label id="qty-field">Qty <input id="qty" type="number" step="any" min="0"></label>
+        <label><span id="rate-label">Rate (RM)</span> <input id="rate" type="number" step="any" min="0"></label>
+      </div>
+      <p class="amount">Amount <output id="amount">RM 0.00</output></p>
+
+      <details id="cost">
+        <summary>Kos dalaman (tak keluar pada client)</summary>
+        <div class="numbers four">
+          <label>Mat <input id="mat" type="number" step="any"></label>
+          <label>Labour <input id="labour" type="number" step="any"></label>
+          <label>Mc <input id="mc" type="number" step="any"></label>
+          <label>Markup % <input id="pct" type="number" step="any" value="20"></label>
+        </div>
+        <p>Rate cadangan: <output id="built">RM 0.00</output> seunit</p>
+        <label class="check"><input id="auto" type="checkbox"> Guna kos ini sebagai rate</label>
+      </details>
+      <details id="subcon">
+        <summary>Harga subkon (untuk banding)</summary>
+        <div class="numbers two">
+          <label>Qty subkon <input id="subQty" type="number" step="any" min="0" placeholder="sama"></label>
+          <label><span id="subrate-label">Rate subkon (RM)</span> <input id="subRate" type="number" step="any" min="0"></label>
+        </div>
+      </details>
+
+      <div class="actions">
+        <button type="submit" class="go" id="add">Masukkan ke BQ</button>
+        <button type="button" id="keep">Simpan ke senarai item</button>
+        <button type="button" id="cancel" hidden>Batal</button>
+      </div>
+    </form>
+
+    <section class="sheet" aria-label="Bill of Quantities">
+      <div class="meta">
+        <label class="wide">Nama syarikat <input id="company"></label>
+        <label class="wide">Tajuk projek <input id="title" placeholder="cth: Kerja telaga dan rumput"></label>
+        <label>Client <input id="client"></label>
+        <label>Tarikh <input id="date" type="date"></label>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>No.</th><th>Description</th><th>Unit</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead>
+          <tbody id="rows"></tbody>
+          <tfoot><tr><th colspan="5">Jumlah (RM)</th><td class="n" id="total">0.00</td></tr></tfoot>
+        </table>
+      </div>
+      <p id="empty" class="empty">Belum ada item. Taip kerja di sebelah, pilih cadangan, isi harga, lepas tu tekan "Masukkan ke BQ".</p>
+      <aside id="compare" class="compare" hidden></aside>
+    </section>
+  </main>
+
+  <dialog id="dialog">
+    <header><h2 id="dialog-title"></h2><button id="close">Tutup</button></header>
+    <div id="dialog-body"></div>
+  </dialog>
+  <script src="vendor/exceljs.min.js" defer></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
