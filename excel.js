@@ -1,11 +1,10 @@
 // ExcelJS dihantar masuk: global dalam browser, package dalam test.
-import { amountOf, rateOf, buildRate, subAmountOf, isLump, round2 } from './calc.js';
+import { amountOf, rateOf, buildRate, subAmountOf, isLump, round2, isItem, labels, headingText, layout } from './calc.js';
 
 const MONEY = '#,##0.00';
 const thin = { style: 'thin', color: { argb: 'FF9AA5B1' } };
 const BOX = { top: thin, left: thin, bottom: thin, right: thin };
 
-const letter = i => (i < 26 ? '' : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
 // Teks bermula "=" kekal teks; exceljs hanya anggap formula bila diberi objek.
 const text = v => String(v ?? '');
 
@@ -28,6 +27,15 @@ function body(row, columns) {
   }
 }
 
+function section(row, columns, type, value) {
+  body(row, columns);
+  const cell = row.getCell(2);
+  cell.value = text(value);
+  cell.font = { name: 'Arial', size: 10, underline: type !== 'collection', bold: type !== 'note', italic: type === 'note' };
+  cell.alignment = { vertical: 'top', wrapText: true, horizontal: { note: 'justify', collection: 'center' }[type] ?? 'left' };
+  row.height = Math.max(2, lines(value, 55) + 1) * 13;
+}
+
 const lines = (s, perLine) => text(s).split('\n').reduce((n, part) => n + Math.max(1, Math.ceil(part.length / perLine)), 0);
 
 export function buildWorkbook(ExcelJS, project, mode = 'client') {
@@ -35,6 +43,11 @@ export function buildWorkbook(ExcelJS, project, mode = 'client') {
   const full = mode === 'full';
   const en = project.lang === 'en';
   const describe = item => (en && item.descEn) || item.desc;
+  const letters = labels(items);
+  const sectionText = i => (items[i].type === 'heading'
+    ? headingText(items, i, en ? 'en' : 'ms')
+    : items[i].type === 'collection' ? ((en && items[i].textEn) || items[i].text).toUpperCase()
+    : (en && items[i].textEn) || items[i].text);
   const unitLabel = unit => (en && unit === 'keping' ? 'pcs' : unit);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('BQ', {
@@ -54,17 +67,46 @@ export function buildWorkbook(ExcelJS, project, mode = 'client') {
   header(ws.getRow(5));
 
   const first = 6;
-  items.forEach((item, i) => {
-    const r = first + i;
+  const { lines: rows, pages } = layout(items);
+  const sheetRow = i => first + i;
+  const put = (r, value, formula, result) => {
     const row = ws.getRow(r);
-    row.getCell(1).value = letter(i);
+    body(row, 6);
+    row.getCell(2).value = value;
+    if (formula) {
+      row.getCell(5).value = 'RM';
+      row.getCell(6).value = { formula, result };
+      row.getCell(6).numFmt = MONEY;
+    }
+    row.eachCell(cell => { cell.font = { name: 'Arial', size: 10, bold: true }; });
+    row.getCell(2).alignment = { horizontal: 'center', vertical: 'top', wrapText: true };
+    return row;
+  };
+
+  rows.forEach((line, n) => {
+    const r = sheetRow(n);
+    const row = ws.getRow(r);
+    if (line.kind === 'closer') {
+      const title = line.index === null ? 'TO COLLECTION' : sectionText(line.index);
+      put(r, `${title}/PAGE ${line.page}`, `SUM(F${sheetRow(line.start)}:F${r - 1})`, line.amount);
+      // Rumusan atau page seterusnya bermula di muka baru.
+      if (n < rows.length - 1 || pages.length) row.addPageBreak();
+      return;
+    }
+    const i = line.index, item = items[i];
+    if (!isItem(item)) {
+      section(row, 6, item.type, sectionText(i));
+      return;
+    }
+    const cost = `'Kos Dalaman'!G${n + 2}`;
+    row.getCell(1).value = letters[i];
     row.getCell(2).value = text(describe(item));
     row.getCell(3).value = text(unitLabel(item.unit));
     if (isLump(item)) {
-      row.getCell(6).value = item.auto && full ? { formula: `'Kos Dalaman'!G${i + 2}`, result: amountOf(item) } : amountOf(item);
+      row.getCell(6).value = item.auto && full ? { formula: cost, result: amountOf(item) } : amountOf(item);
     } else {
       row.getCell(4).value = Number(item.qty) || 0;
-      row.getCell(5).value = item.auto && full ? { formula: `'Kos Dalaman'!G${i + 2}`, result: rateOf(item) } : rateOf(item);
+      row.getCell(5).value = item.auto && full ? { formula: cost, result: rateOf(item) } : rateOf(item);
       row.getCell(6).value = { formula: `ROUND(D${r}*E${r},2)`, result: amountOf(item) };
     }
     body(row, 6);
@@ -72,21 +114,28 @@ export function buildWorkbook(ExcelJS, project, mode = 'client') {
     row.height = Math.max(2, lines(describe(item), 58) + 1) * 13;
   });
 
-  const totalRow = first + items.length;
+  let next = sheetRow(rows.length);
   const total = round2(items.reduce((sum, item) => sum + amountOf(item), 0));
-  const row = ws.getRow(totalRow);
-  row.getCell(2).value = en ? 'TOTAL (RM)' : 'JUMLAH (RM)';
-  row.getCell(6).value = items.length ? { formula: `SUM(F${first}:F${totalRow - 1})`, result: total } : 0;
-  body(row, 6);
-  row.eachCell(cell => { cell.font = { name: 'Arial', size: 10, bold: true }; });
-  row.getCell(6).numFmt = MONEY;
-  ws.pageSetup.printArea = `A1:F${totalRow}`;
+  if (pages.length) {
+    put(next++, en ? 'SUMMARY' : 'RUMUSAN');
+    const from = next;
+    pages.forEach(page => put(next++, `PAGE ${page.page}`, `F${sheetRow(page.end)}`, page.amount));
+    put(next, 'TO COLLECTION', `SUM(F${from}:F${next - 1})`, total);
+  } else {
+    const row = ws.getRow(next);
+    row.getCell(2).value = en ? 'TOTAL (RM)' : 'JUMLAH (RM)';
+    row.getCell(6).value = items.length ? { formula: `SUM(F${first}:F${next - 1})`, result: total } : 0;
+    body(row, 6);
+    row.eachCell(cell => { cell.font = { name: 'Arial', size: 10, bold: true }; });
+    row.getCell(6).numFmt = MONEY;
+  }
+  ws.pageSetup.printArea = `A1:F${next}`;
 
-  if (full) addCostSheet(wb, items, first, describe);
+  if (full) addCostSheet(wb, items, rows, first, describe, letters, sectionText);
   return wb;
 }
 
-function addCostSheet(wb, items, first, describe) {
+function addCostSheet(wb, items, rows, first, describe, letters, sectionText) {
   const ws = wb.addWorksheet('Kos Dalaman', {
     pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     views: [{ state: 'frozen', ySplit: 1, showGridLines: false }],
@@ -95,10 +144,17 @@ function addCostSheet(wb, items, first, describe) {
   ws.getRow(1).values = ['No.', 'Description', 'Mat', 'Labour', 'Mc', '+%', 'Prop. rate', 'Qty subkon', 'Rate subkon', 'Amt subkon', 'Amt kita', 'Beza'];
   header(ws.getRow(1));
   ws.getRow(1).height = 30;
-  items.forEach((item, i) => {
-    const r = i + 2, bq = first + i, b = item.build ?? {};
+  rows.forEach((line, n) => {
+    // Baris sama kedudukan dengan sheet BQ supaya formula dua-dua hala kekal betul.
+    if (line.kind === 'closer') return;
+    const i = line.index, item = items[i];
+    const r = n + 2, bq = first + n, b = item.build ?? {};
     const row = ws.getRow(r);
-    row.getCell(1).value = letter(i);
+    if (!isItem(item)) {
+      section(row, 12, item.type, sectionText(i));
+      return;
+    }
+    row.getCell(1).value = letters[i];
     row.getCell(2).value = text(describe(item));
     [b.mat, b.labour, b.mc, b.pct].forEach((v, k) => { row.getCell(3 + k).value = Number(v) || 0; });
     row.getCell(7).value = { formula: `ROUND((C${r}+D${r}+E${r})*(1+F${r}/100),2)`, result: buildRate(b) };

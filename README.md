@@ -16,6 +16,8 @@ dwiklik `start.bat` (perlu Node.js).
 Projek, senarai item dan kamus disimpan dalam browser. Guna **Buka > Muat turun backup** selalu.
 
 ## Ubah
+- Susunan page dan To collection: `layout` dalam `calc.js`
+- Teks standard korekan: `EXCAVATION` dalam `app.js`
 - Ayat description: `describe.js`
 - Ayat dan kamus English: `english.js`
 - Kiraan: `calc.js`

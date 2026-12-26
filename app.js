@@ -1,11 +1,10 @@
 import { analyse, suggest, dimensionLabels } from './describe.js';
-import { amountOf, buildRate, subAmountOf, rateOf, totals, isLump } from './calc.js';
+import { amountOf, buildRate, subAmountOf, rateOf, totals, isLump, isItem, labels, headingText, layout } from './calc.js';
 import { createStore } from './store.js';
 import { workbookBuffer } from './excel.js';
 
 const $ = id => document.getElementById(id);
 const money = n => n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const letter = i => (i < 26 ? '' : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
 const META = ['company', 'title', 'client', 'date'];
 
 function el(tag, props = {}, ...children) {
@@ -142,7 +141,6 @@ function fillEnglish() {
 
 function showLanguage() {
   document.querySelectorAll('[data-lang]').forEach(b => { b.ariaPressed = String(b.dataset.lang === lang()); });
-  $('total-label').textContent = lang() === 'en' ? 'TOTAL (RM)' : 'Jumlah (RM)';
 }
 
 function setLanguage(next) {
@@ -207,33 +205,71 @@ function reset() {
 /* ---------- Helaian BQ ---------- */
 
 function render() {
-  const rows = project.items.map((item, i) => {
+  const names = labels(project.items);
+  const itemRow = (item, i) => {
+    const priced = isItem(item);
+    const name = priced ? `Item ${names[i]}` : SECTION_NAMES[item.type];
     const tool = (text, run, className = '') => el('button', { type: 'button', textContent: text, onclick: run, className });
     const move = to => {
       project.items.splice(to, 0, ...project.items.splice(i, 1));
       if (editing !== null) reset();
       keepDraft(); render();
     };
-    return el('tr', { className: editing === i ? 'editing' : '' },
-      el('td', { textContent: letter(i) }),
-      el('td', {}, el('p', { textContent: shown(item) }),
-        lang() === 'en' && !item.descEn && el('p', { className: 'missing', textContent: 'Belum ada versi English. Tekan Edit untuk isi.' }),
-        el('div', { className: 'tools' },
-        tool('Edit', () => { editing = i; fill(item); $('composer-title').textContent = `Edit item ${letter(i)}`; $('add').textContent = 'Simpan perubahan'; $('cancel').hidden = false; render(); $('composer').scrollIntoView({ behavior: 'smooth' }); }),
-        tool('Salin', () => { project.items.splice(i + 1, 0, structuredClone(item)); reset(); keepDraft(); render(); }),
-        i > 0 && tool('Naik', () => move(i - 1)),
-        i < project.items.length - 1 && tool('Turun', () => move(i + 1)),
-        tool('Padam', () => {
-          const [gone] = project.items.splice(i, 1);
-          reset(); keepDraft(); render();
-          say(`Item ${letter(i)} dipadam. `, { label: 'Undo', run: () => { project.items.splice(i, 0, gone); keepDraft(); render(); say('Item dikembalikan.'); } });
-        }, 'del'))),
-      el('td', { textContent: unitLabel(item.unit) }),
-      el('td', { className: 'n', textContent: isLump(item) ? '' : money(item.qty ?? 0) }),
-      el('td', { className: 'n', textContent: isLump(item) ? '' : money(rateOf(item)) }),
-      el('td', { className: 'n', textContent: money(amountOf(item)) }));
+    const edit = () => {
+      if (!priced) return sectionForm(item.type, i);
+      editing = i; fill(item);
+      $('composer-title').textContent = `Edit item ${names[i]}`; $('add').textContent = 'Simpan perubahan'; $('cancel').hidden = false;
+      render(); $('composer').scrollIntoView({ behavior: 'smooth' });
+    };
+    const tools = el('div', { className: 'tools' },
+      tool('Edit', edit),
+      tool('Salin', () => { project.items.splice(i + 1, 0, structuredClone(item)); reset(); keepDraft(); render(); }),
+      i > 0 && tool('Naik', () => move(i - 1)),
+      i < project.items.length - 1 && tool('Turun', () => move(i + 1)),
+      tool('Padam', () => {
+        const [gone] = project.items.splice(i, 1);
+        reset(); keepDraft(); render();
+        say(`${name} dipadam. `, { label: 'Undo', run: () => { project.items.splice(i, 0, gone); keepDraft(); render(); say('Dikembalikan.'); } });
+      }, 'del'));
+    const words = item.type === 'heading' ? headingText(project.items, i, lang())
+      : item.type === 'note' ? (lang() === 'en' && item.textEn) || item.text
+      : item.type === 'collection' ? ((lang() === 'en' && item.textEn) || item.text).toUpperCase()
+      : shown(item);
+    const missing = priced && lang() === 'en' && !item.descEn;
+    const number = value => el('td', { className: 'n', textContent: value });
+    return el('tr', { className: priced ? (editing === i ? 'editing' : '') : `row-${item.type}` },
+      el('td', { textContent: names[i] }),
+      el('td', {}, el('p', { textContent: words }),
+        missing && el('p', { className: 'missing', textContent: 'Belum ada versi English. Tekan Edit untuk isi.' }),
+        tools),
+      el('td', { textContent: priced ? unitLabel(item.unit) : '' }),
+      number(priced && !isLump(item) ? money(item.qty ?? 0) : ''),
+      number(priced && !isLump(item) ? money(rateOf(item)) : ''),
+      number(priced ? money(amountOf(item)) : ''));
+  };
+
+  // Baris automatik (rumusan, ulang tajuk, page terakhir) tiada butang.
+  const autoRow = (className, words, amount) => el('tr', { className },
+    el('td', {}), el('td', {}, el('p', { textContent: words })), el('td', {}), el('td', {}),
+    el('td', { className: 'n', textContent: amount === undefined ? '' : 'RM' }),
+    el('td', { className: 'n', textContent: amount === undefined ? '' : money(amount) }));
+  const { lines, pages } = layout(project.items);
+  const rows = lines.map(line => {
+    if (line.kind === 'repeat') return autoRow('row-heading repeat', headingText(project.items, line.index, lang()));
+    if (line.kind === 'row') return itemRow(project.items[line.index], line.index);
+    if (line.index === null) return autoRow('row-collection', `TO COLLECTION/PAGE ${line.page}`, line.amount);
+    const tr = itemRow(project.items[line.index], line.index);
+    tr.cells[1].querySelector('p').textContent += `/PAGE ${line.page}`;
+    tr.cells[4].textContent = 'RM';
+    tr.cells[5].textContent = money(line.amount);
+    return tr;
   });
+  if (pages.length) {
+    rows.push(autoRow('row-collection summary', lang() === 'en' ? 'SUMMARY' : 'RUMUSAN'),
+      ...pages.map(page => autoRow('row-page', `PAGE ${page.page}`, page.amount)));
+  }
   $('rows').replaceChildren(...rows);
+  $('total-label').textContent = pages.length ? 'TO COLLECTION (RM)' : lang() === 'en' ? 'TOTAL (RM)' : 'Jumlah (RM)';
   $('empty').hidden = project.items.length > 0;
   const t = totals(project.items);
   $('total').textContent = money(t.total);
@@ -278,7 +314,8 @@ function saveFile(blob, filename) {
 async function download(mode) {
   if (!project.items.length) return say('BQ masih kosong. Masukkan sekurang-kurangnya satu item.');
   if (!window.ExcelJS) throw new Error('Komponen Excel belum siap dimuatkan. Cuba sekali lagi');
-  const untranslated = lang() === 'en' ? project.items.map((item, i) => (item.descEn ? null : letter(i))).filter(Boolean) : [];
+  const names = labels(project.items);
+  const untranslated = lang() === 'en' ? project.items.map((item, i) => (isItem(item) && !item.descEn ? names[i] : null)).filter(Boolean) : [];
   if (untranslated.length && !confirm(`Item ${untranslated.join(', ')} belum ada versi English dan akan keluar dalam Bahasa Melayu. Teruskan?`)) return;
   const buffer = await workbookBuffer(window.ExcelJS, project, mode);
   const stem = (project.title || 'BQ').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'BQ';
@@ -321,6 +358,47 @@ function openList() {
     picker);
 }
 
+// Teks standard yang selalu diletakkan sebelum item korekan.
+const EXCAVATION = {
+  text: 'Mengorek bermula dari aras formasi, mengeluarkan tanah, mengambus semula sebahagiannya, menimbus dan memadat, melonggok dan meratakan untuk membentuk aras di tempat yang diarahkan dalam kawasan tapak, dan selebihnya dimuat serta diangkut keluar dari tapak.',
+  textEn: 'Excavate commencing from formation level, get out, part return, fill in and ram, deposit and spread in making up level where directed within the site and remainder load and cart away from site.',
+};
+
+const SECTION_NAMES = { heading: 'Tajuk element', note: 'Description bahagian', collection: 'To collection' };
+
+function sectionForm(type, index = null) {
+  const heading = type !== 'note'; // satu baris pendek: tajuk atau To collection
+  const numbering = type === 'heading';
+  const fresh = type === 'collection' ? { text: 'TO COLLECTION' } : { numbered: true };
+  const row = index === null ? fresh : project.items[index];
+  const field = (value, placeholder) => el(heading ? 'input' : 'textarea', { value: value ?? '', placeholder, ...(heading ? {} : { rows: 5 }) });
+  const ms = field(row.text, heading ? 'cth: Longkang' : 'Taip description untuk bahagian ni');
+  const en = field(row.textEn, 'Pilihan. Kalau kosong, guna teks Bahasa Melayu.');
+  const numbered = el('input', { type: 'checkbox', checked: Boolean(row.numbered) });
+  ms.required = true;
+  const form = el('form', {},
+    type === 'collection' ? el('p', { className: 'note', textContent: 'Letak di hujung setiap page. Jumlah page, tajuk di page seterusnya dan rumusan di page akhir dibuat automatik.' }) : '',
+    heading ? '' : el('button', { type: 'button', textContent: 'Guna teks standard korekan', onclick: () => { ms.value = EXCAVATION.text; en.value = EXCAVATION.textEn; } }),
+    el('label', {}, heading ? 'Tajuk (Bahasa Melayu)' : 'Description (Bahasa Melayu)', ms),
+    el('label', {}, heading ? 'Tajuk (English)' : 'Description (English)', en),
+    numbering ? el('label', { className: 'check' }, numbered, 'Letak "ELEMENT NO." automatik') : '',
+    el('button', { type: 'submit', className: 'go', textContent: index === null ? 'Masukkan ke BQ' : 'Simpan perubahan' }));
+  form.onsubmit = e => {
+    e.preventDefault();
+    const text = ms.value.trim();
+    if (!text) return ms.focus();
+    const textEn = en.value.trim();
+    const next = { type, text, textEn, ...(numbering ? { numbered: numbered.checked } : {}) };
+    if (index === null) project.items.push(next);
+    else project.items[index] = next;
+    reset(); keepDraft(); render();
+    $('dialog').close();
+    say(`${SECTION_NAMES[type]} disimpan.`);
+  };
+  show(SECTION_NAMES[type], form);
+  ms.focus();
+}
+
 function libraryList(filter = '') {
   const found = library.items.filter(item => shown(item).toLowerCase().includes(filter.toLowerCase()));
   const items = el('ul', { className: 'list' }, ...found.map(item => el('li', {},
@@ -348,7 +426,7 @@ $('composer').onsubmit = e => {
   const at = editing ?? project.items.length;
   project.items.splice(at, editing === null ? 0 : 1, item);
   reset(); keepDraft(); render();
-  say(`Item ${letter(at)} disimpan dalam BQ.`);
+  say(`Item ${labels(project.items)[at]} disimpan dalam BQ.`);
   $('raw').focus();
 };
 $('keep').onclick = async () => {
@@ -369,6 +447,9 @@ $('library').onclick = () => libraryList();
 $('export-client').onclick = () => download('client').catch(fail);
 $('export-full').onclick = () => download('full').catch(fail);
 $('close').onclick = () => $('dialog').close();
+$('add-heading').onclick = () => sectionForm('heading');
+$('add-note').onclick = () => sectionForm('note');
+$('add-collection').onclick = () => sectionForm('collection');
 document.querySelectorAll('[data-lang]').forEach(b => { b.onclick = () => setLanguage(b.dataset.lang); });
 
 $('examples').replaceChildren(...[
