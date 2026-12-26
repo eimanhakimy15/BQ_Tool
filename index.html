@@ -5,20 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BQ Tool</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="app.css?v=5">
+  <link rel="stylesheet" href="app.css?v=6">
   <!-- Naikkan nombor v setiap kali push, supaya browser tak guna fail lama. -->
   <script type="importmap">
   {
     "imports": {
-      "./calc.js": "./calc.js?v=5",
-      "./config.js": "./config.js?v=5",
-      "./describe.js": "./describe.js?v=5",
-      "./drive.js": "./drive.js?v=5",
-      "./english.js": "./english.js?v=5",
-      "./excel.js": "./excel.js?v=5",
-      "./google.js": "./google.js?v=5",
-      "./importer.js": "./importer.js?v=5",
-      "./store.js": "./store.js?v=5"
+      "./calc.js": "./calc.js?v=6",
+      "./config.js": "./config.js?v=6",
+      "./describe.js": "./describe.js?v=6",
+      "./drive.js": "./drive.js?v=6",
+      "./english.js": "./english.js?v=6",
+      "./excel.js": "./excel.js?v=6",
+      "./google.js": "./google.js?v=6",
+      "./importer.js": "./importer.js?v=6",
+      "./store.js": "./store.js?v=6"
     }
   }
   </script>
@@ -47,6 +47,7 @@
       </button>
       <p class="small">BQ Tool hanya boleh nampak fail yang ia sendiri cipta, bukan fail lain dalam Drive kau.</p>
       <button type="button" id="offline" class="link">Guna tanpa log masuk</button>
+      <p class="small legal-links"><a href="privacy.html">Privacy Policy</a> <a href="terms.html">Terms of Service</a></p>
     </div>
   </section>
 
@@ -93,6 +94,7 @@
         </div>
       </div>
     </div>
+    <p class="legal-links foot"><a href="privacy.html">Privacy Policy</a> <a href="terms.html">Terms of Service</a></p>
     <input type="file" id="excel-file" accept=".xlsx" hidden>
     <input type="file" id="backup-file" accept=".json,application/json" hidden>
   </section>
@@ -182,6 +184,6 @@
     <div id="dialog-body"></div>
   </dialog>
   <script src="vendor/exceljs.min.js" defer></script>
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </body>
 </html>
