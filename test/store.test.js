@@ -50,3 +50,11 @@ test('a file that is not a backup is refused', () => {
   assert.throws(() => store.restore('{"hello":1}'), /bukan fail backup/);
   assert.throws(() => store.restore('rosak'), /bukan fail backup/);
 });
+
+test('English words travel with the backup', () => {
+  const a = createStore(fake());
+  a.saveLibrary({ items: [], dictionary: {}, dictionaryEn: { grating: 'grating' } });
+  const b = createStore(fake());
+  b.restore(a.backup());
+  assert.deepEqual(b.library().dictionaryEn, { grating: 'grating' });
+});

@@ -1,6 +1,7 @@
 # BQ_Tool
 
 Buat Bill of Quantities: taip kerja secara ringkas, pilih cadangan description, isi harga, export Excel.
+Description dan Excel boleh dalam Bahasa Melayu atau English.
 HTML/JavaScript sahaja. Tiada server, tiada AI. Data kekal dalam browser pengguna.
 
 ## Terbitkan di GitHub Pages
@@ -16,6 +17,7 @@ Projek, senarai item dan kamus disimpan dalam browser. Guna **Buka > Muat turun 
 
 ## Ubah
 - Ayat description: `describe.js`
+- Ayat dan kamus English: `english.js`
 - Kiraan: `calc.js`
 - Susun atur Excel: `excel.js`
 - Semak selepas ubah: `npm install` sekali, lepas tu `npm test`

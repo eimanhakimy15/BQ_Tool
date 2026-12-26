@@ -33,15 +33,18 @@ const lines = (s, perLine) => text(s).split('\n').reduce((n, part) => n + Math.m
 export function buildWorkbook(ExcelJS, project, mode = 'client') {
   const items = project.items ?? [];
   const full = mode === 'full';
+  const en = project.lang === 'en';
+  const describe = item => (en && item.descEn) || item.desc;
+  const unitLabel = unit => (en && unit === 'keping' ? 'pcs' : unit);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('BQ', {
     pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
       printTitlesRow: '5:5', margins: { left: 0.5, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 } },
-    headerFooter: { oddFooter: '&R&8Muka &P / &N' },
+    headerFooter: { oddFooter: `&R&8${en ? 'Page' : 'Muka'} &P / &N` },
     views: [{ state: 'frozen', ySplit: 5, showGridLines: false }],
   });
   ws.columns = [{ width: 6 }, { width: 52 }, { width: 8 }, { width: 10 }, { width: 13 }, { width: 15 }];
-  [[1, project.company, 14], [2, project.title, 12], [3, [project.client && `Client: ${project.client}`, project.date && `Tarikh: ${project.date}`].filter(Boolean).join('     '), 10]]
+  [[1, project.company, 14], [2, project.title, 12], [3, [project.client && `Client: ${project.client}`, project.date && `${en ? 'Date' : 'Tarikh'}: ${project.date}`].filter(Boolean).join('     '), 10]]
     .forEach(([r, value, size]) => {
       ws.mergeCells(`A${r}:F${r}`);
       ws.getCell(`A${r}`).value = text(value);
@@ -55,8 +58,8 @@ export function buildWorkbook(ExcelJS, project, mode = 'client') {
     const r = first + i;
     const row = ws.getRow(r);
     row.getCell(1).value = letter(i);
-    row.getCell(2).value = text(item.desc);
-    row.getCell(3).value = text(item.unit);
+    row.getCell(2).value = text(describe(item));
+    row.getCell(3).value = text(unitLabel(item.unit));
     if (isLump(item)) {
       row.getCell(6).value = item.auto && full ? { formula: `'Kos Dalaman'!G${i + 2}`, result: amountOf(item) } : amountOf(item);
     } else {
@@ -66,24 +69,24 @@ export function buildWorkbook(ExcelJS, project, mode = 'client') {
     }
     body(row, 6);
     for (const c of [4, 5, 6]) row.getCell(c).numFmt = MONEY;
-    row.height = Math.max(2, lines(item.desc, 58) + 1) * 13;
+    row.height = Math.max(2, lines(describe(item), 58) + 1) * 13;
   });
 
   const totalRow = first + items.length;
   const total = round2(items.reduce((sum, item) => sum + amountOf(item), 0));
   const row = ws.getRow(totalRow);
-  row.getCell(2).value = 'JUMLAH (RM)';
+  row.getCell(2).value = en ? 'TOTAL (RM)' : 'JUMLAH (RM)';
   row.getCell(6).value = items.length ? { formula: `SUM(F${first}:F${totalRow - 1})`, result: total } : 0;
   body(row, 6);
   row.eachCell(cell => { cell.font = { name: 'Arial', size: 10, bold: true }; });
   row.getCell(6).numFmt = MONEY;
   ws.pageSetup.printArea = `A1:F${totalRow}`;
 
-  if (full) addCostSheet(wb, items, first);
+  if (full) addCostSheet(wb, items, first, describe);
   return wb;
 }
 
-function addCostSheet(wb, items, first) {
+function addCostSheet(wb, items, first, describe) {
   const ws = wb.addWorksheet('Kos Dalaman', {
     pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     views: [{ state: 'frozen', ySplit: 1, showGridLines: false }],
@@ -96,7 +99,7 @@ function addCostSheet(wb, items, first) {
     const r = i + 2, bq = first + i, b = item.build ?? {};
     const row = ws.getRow(r);
     row.getCell(1).value = letter(i);
-    row.getCell(2).value = text(item.desc);
+    row.getCell(2).value = text(describe(item));
     [b.mat, b.labour, b.mc, b.pct].forEach((v, k) => { row.getCell(3 + k).value = Number(v) || 0; });
     row.getCell(7).value = { formula: `ROUND((C${r}+D${r}+E${r})*(1+F${r}/100),2)`, result: buildRate(b) };
     const sub = subAmountOf(item);
@@ -112,7 +115,7 @@ function addCostSheet(wb, items, first) {
     row.getCell(11).value = { formula: `'BQ'!F${bq}`, result: amountOf(item) };
     body(row, 12);
     for (let c = 3; c <= 12; c++) if (c !== 6) row.getCell(c).numFmt = MONEY;
-    row.height = Math.max(2, lines(item.desc, 45) + 1) * 13;
+    row.height = Math.max(2, lines(describe(item), 45) + 1) * 13;
   });
 }
 

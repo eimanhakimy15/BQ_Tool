@@ -104,3 +104,13 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); padding: 14px; } .sheet { padding: 14px; } }
 @media (max-width: 520px) { .numbers.four { grid-template-columns: 1fr 1fr; } .meta { grid-template-columns: 1fr; } }
 #notes:empty, .suggestions:empty { display: none; }
+.lang { display: flex; align-items: center; gap: 0; }
+.lang span { font-size: 13px; font-weight: 600; color: var(--soft); margin-right: auto; padding-right: 10px; }
+.lang button { border-radius: 0; font-size: 13px; padding: 5px 12px; }
+.lang button:nth-of-type(1) { border-radius: 6px 0 0 6px; }
+.lang button:nth-of-type(2) { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.lang button[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.sheet .lang { justify-content: flex-end; margin-bottom: 10px; }
+.sheet .lang span { margin-right: 0; }
+label small { font-weight: 400; }
+.missing { margin-top: 6px; font-size: 12.5px; color: var(--red); }

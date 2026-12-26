@@ -19,6 +19,11 @@ let project = { ...blank(), ...JSON.parse(localStorage.getItem('bq.draft') ?? 'n
 const store = createStore(localStorage);
 let library = { items: [], dictionary: {} };
 let choice = 'standard', off = [], editing = null;
+// Description item yang sedang disunting, satu untuk setiap bahasa.
+let wording = { ms: '', en: '' };
+const lang = () => (project.lang === 'en' ? 'en' : 'ms');
+const shown = item => (lang() === 'en' && item.descEn) || item.desc;
+const unitLabel = unit => (lang() === 'en' && unit === 'keping' ? 'pcs' : unit);
 
 function say(message, action) {
   $('status').replaceChildren(message, action ? el('button', { textContent: action.label, onclick: action.run, type: 'button' }) : '');
@@ -35,8 +40,9 @@ function keepDraft(dirty = true) {
 
 function draft() {
   const unit = $('unit').value;
+  wording[lang()] = $('desc').value;
   return {
-    raw: $('raw').value, desc: $('desc').value.trim(), unit,
+    raw: $('raw').value, desc: (wording.ms || wording.en).trim(), descEn: wording.en.trim(), unit,
     qty: unit === 'SUM' || $('qty').value === '' ? null : Number($('qty').value),
     rate: Number($('rate').value) || 0,
     auto: $('auto').checked,
@@ -80,41 +86,77 @@ function drawing(a) {
 }
 
 function notes(a) {
+  const en = lang() === 'en';
   const list = a.warnings.map(w => el('p', { className: 'note', textContent: w }));
-  for (const word of a.unknown.slice(0, 3)) {
-    const input = el('input', { placeholder: 'ejaan atau perkataan formal', ariaLabel: `Ganti "${word}" dengan` });
+  for (const word of (en ? a.unknownEn : a.unknown).slice(0, 3)) {
+    const input = el('input', { placeholder: en ? 'perkataan English' : 'ejaan atau perkataan formal', ariaLabel: `Ganti "${word}" dengan` });
     const teach = async () => {
       if (!input.value.trim()) return input.focus();
-      library.dictionary[word] = input.value.trim().toLowerCase();
+      const book = en ? (library.dictionaryEn ??= {}) : library.dictionary;
+      book[word] = input.value.trim().toLowerCase();
       await saveLibrary().catch(fail);
       compose();
     };
     input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); teach(); } };
-    list.push(el('div', { className: 'note' }, `Saya tak kenal "${word}". Ia dikekalkan. Kalau salah eja, ajar saya:`,
+    const message = en ? `Saya tak tahu English untuk "${word}". Ia kekal dalam ayat. Ajar saya:` : `Saya tak kenal "${word}". Ia dikekalkan. Kalau salah eja, ajar saya:`;
+    list.push(el('div', { className: 'note' }, message,
       el('div', { className: 'teach' }, input, el('button', { type: 'button', textContent: 'Tambah ke kamus', onclick: teach }))));
   }
   $('notes').replaceChildren(...list);
 }
 
+const suggestIn = (language, raw) => suggest(raw, { ...library, off, lang: language });
+
 // Dipanggil bila ayat taip, pilihan cadangan atau skop berubah.
-function compose() {
+// overwrite = false bila hanya tukar paparan bahasa, supaya edit tangan tak hilang.
+function compose(overwrite = true) {
   const raw = $('raw').value;
   const a = analyse(raw, library);
   drawing(a);
   notes(a);
-  const options = suggest(raw, { ...library, off });
+  const options = suggestIn(lang(), raw);
   $('suggestions').replaceChildren(...options.map(o => el('button', {
     type: 'button', className: 'suggestion', role: 'radio', ariaChecked: String(o.id === choice),
     onclick: () => { choice = o.id; compose(); },
   }, el('b', {}, o.label, el('small', { textContent: o.hint })), o.text)));
-  const picked = options.find(o => o.id === choice);
-  if (picked) $('desc').value = picked.text;
+  if (overwrite && options.length) {
+    for (const language of ['ms', 'en']) wording[language] = suggestIn(language, raw).find(o => o.id === choice).text;
+    $('desc').value = wording[lang()];
+  }
 
   $('additions').hidden = !options.length || choice === 'ringkas';
   $('additions').querySelector('.chips').replaceChildren(...a.additions.map(x => el('label', {},
     el('input', { type: 'checkbox', checked: !off.includes(x.key), onchange: e => { off = e.target.checked ? off.filter(k => k !== x.key) : [...off, x.key]; compose(); } }),
-    x.phrase)));
+    lang() === 'en' ? x.en : x.phrase)));
   return a;
+}
+
+// Item lama belum ada English: jana hanya kalau ayat BM-nya masih sama dengan cadangan asal.
+function fillEnglish() {
+  for (const item of project.items) {
+    if (item.descEn || !item.raw) continue;
+    const at = suggest(item.raw, library).findIndex(o => o.text === item.desc);
+    if (at >= 0) item.descEn = suggest(item.raw, { ...library, lang: 'en' })[at].text;
+  }
+}
+
+function showLanguage() {
+  document.querySelectorAll('[data-lang]').forEach(b => { b.ariaPressed = String(b.dataset.lang === lang()); });
+  $('total-label').textContent = lang() === 'en' ? 'TOTAL (RM)' : 'Jumlah (RM)';
+}
+
+function setLanguage(next) {
+  if (next === lang()) return;
+  wording[lang()] = $('desc').value;
+  project.lang = next;
+  if (next === 'en') fillEnglish();
+  $('desc').value = wording[next];
+  keepDraft(project.dirty);
+  const picked = [...$('suggestions').children].some(b => b.ariaChecked === 'true');
+  compose(false);
+  if (!picked) $('suggestions').querySelectorAll('button').forEach(b => { b.ariaChecked = 'false'; });
+  showLanguage();
+  render();
 }
 
 function typed() {
@@ -131,9 +173,10 @@ function fill(item) {
   $('raw').value = item.raw ?? '';
   off = [];
   choice = 'standard';
-  compose();
+  compose(false);
   // Guna description yang disimpan, bukan yang dijana semula.
-  $('desc').value = item.desc ?? '';
+  wording = { ms: item.desc ?? '', en: item.descEn ?? '' };
+  $('desc').value = wording[lang()];
   $('suggestions').querySelectorAll('button').forEach(b => { b.ariaChecked = 'false'; });
   $('unit').value = item.unit ?? 'SUM';
   $('qty').value = item.qty ?? '';
@@ -153,6 +196,7 @@ function reset() {
   $('composer').reset();
   off = [];
   choice = 'standard';
+  wording = { ms: '', en: '' };
   compose();
   price();
   $('composer-title').textContent = 'Item baru';
@@ -172,7 +216,9 @@ function render() {
     };
     return el('tr', { className: editing === i ? 'editing' : '' },
       el('td', { textContent: letter(i) }),
-      el('td', {}, el('p', { textContent: item.desc }), el('div', { className: 'tools' },
+      el('td', {}, el('p', { textContent: shown(item) }),
+        lang() === 'en' && !item.descEn && el('p', { className: 'missing', textContent: 'Belum ada versi English. Tekan Edit untuk isi.' }),
+        el('div', { className: 'tools' },
         tool('Edit', () => { editing = i; fill(item); $('composer-title').textContent = `Edit item ${letter(i)}`; $('add').textContent = 'Simpan perubahan'; $('cancel').hidden = false; render(); $('composer').scrollIntoView({ behavior: 'smooth' }); }),
         tool('Salin', () => { project.items.splice(i + 1, 0, structuredClone(item)); reset(); keepDraft(); render(); }),
         i > 0 && tool('Naik', () => move(i - 1)),
@@ -182,7 +228,7 @@ function render() {
           reset(); keepDraft(); render();
           say(`Item ${letter(i)} dipadam. `, { label: 'Undo', run: () => { project.items.splice(i, 0, gone); keepDraft(); render(); say('Item dikembalikan.'); } });
         }, 'del'))),
-      el('td', { textContent: item.unit }),
+      el('td', { textContent: unitLabel(item.unit) }),
       el('td', { className: 'n', textContent: isLump(item) ? '' : money(item.qty ?? 0) }),
       el('td', { className: 'n', textContent: isLump(item) ? '' : money(rateOf(item)) }),
       el('td', { className: 'n', textContent: money(amountOf(item)) }));
@@ -203,7 +249,11 @@ function render() {
   }
 }
 
-function loadMeta() { for (const key of META) $(key).value = project[key] ?? ''; }
+function loadMeta() {
+  for (const key of META) $(key).value = project[key] ?? '';
+  if (lang() === 'en') fillEnglish();
+  showLanguage();
+}
 
 /* ---------- Simpan, buka, export ---------- */
 
@@ -228,9 +278,11 @@ function saveFile(blob, filename) {
 async function download(mode) {
   if (!project.items.length) return say('BQ masih kosong. Masukkan sekurang-kurangnya satu item.');
   if (!window.ExcelJS) throw new Error('Komponen Excel belum siap dimuatkan. Cuba sekali lagi');
+  const untranslated = lang() === 'en' ? project.items.map((item, i) => (item.descEn ? null : letter(i))).filter(Boolean) : [];
+  if (untranslated.length && !confirm(`Item ${untranslated.join(', ')} belum ada versi English dan akan keluar dalam Bahasa Melayu. Teruskan?`)) return;
   const buffer = await workbookBuffer(window.ExcelJS, project, mode);
   const stem = (project.title || 'BQ').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'BQ';
-  const filename = `${stem}${mode === 'full' ? ' (DALAMAN)' : ''}.xlsx`;
+  const filename = `${stem}${lang() === 'en' ? ' (EN)' : ''}${mode === 'full' ? ' (DALAMAN)' : ''}.xlsx`;
   saveFile(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename);
   say(`Excel dimuat turun: ${filename}`);
 }
@@ -270,19 +322,19 @@ function openList() {
 }
 
 function libraryList(filter = '') {
-  const found = library.items.filter(item => item.desc.toLowerCase().includes(filter.toLowerCase()));
+  const found = library.items.filter(item => shown(item).toLowerCase().includes(filter.toLowerCase()));
   const items = el('ul', { className: 'list' }, ...found.map(item => el('li', {},
-    el('span', { textContent: `${item.desc} (${item.unit}, RM ${money(rateOf(item))})` }),
+    el('span', { textContent: `${shown(item)} (${unitLabel(item.unit)}, RM ${money(rateOf(item))})` }),
     el('div', {},
       el('button', { textContent: 'Guna', onclick: () => { reset(); fill(item); $('dialog').close(); } }),
       el('button', { textContent: 'Buang', onclick: async () => { library.items.splice(library.items.indexOf(item), 1); await saveLibrary(); libraryList(filter); } })))));
   if (!found.length) items.append(el('li', { textContent: library.items.length ? 'Tak jumpa.' : 'Senarai kosong. Isi satu item, lepas tu tekan "Simpan ke senarai item".' }));
-  const words = Object.entries(library.dictionary);
+  const words = ['dictionary', 'dictionaryEn'].flatMap(book => Object.entries(library[book] ?? {}).map(([from, to]) => ({ book, from, to })));
   const search = el('input', { type: 'search', placeholder: 'Cari description', value: filter, ariaLabel: 'Cari', oninput: e => { libraryList(e.target.value); $('dialog-body').querySelector('input').focus(); } });
   show('Senarai item', search, items,
     words.length ? el('h2', { textContent: 'Kamus saya' }) : '',
-    el('ul', { className: 'list' }, ...words.map(([from, to]) => el('li', {}, el('span', { textContent: `${from} → ${to}` }),
-      el('button', { textContent: 'Buang', onclick: async () => { delete library.dictionary[from]; await saveLibrary(); libraryList(filter); } })))));
+    el('ul', { className: 'list' }, ...words.map(({ book, from, to }) => el('li', {}, el('span', { textContent: `${from} → ${to}${book === 'dictionaryEn' ? ' (English)' : ''}` }),
+      el('button', { textContent: 'Buang', onclick: async () => { delete library[book][from]; await saveLibrary(); libraryList(filter); } })))));
 }
 
 /* ---------- Sambungan ---------- */
@@ -317,6 +369,7 @@ $('library').onclick = () => libraryList();
 $('export-client').onclick = () => download('client').catch(fail);
 $('export-full').onclick = () => download('full').catch(fail);
 $('close').onclick = () => $('dialog').close();
+document.querySelectorAll('[data-lang]').forEach(b => { b.onclick = () => setLanguage(b.dataset.lang); });
 
 $('examples').replaceChildren(...[
   ['Parit', 'korek parit tanah 19m x 1.2m x 1.0 depan jalan, buang tanah lebih'],

@@ -1,5 +1,6 @@
 // Enjin description tanpa AI: kenal ukuran, kuantiti, lokasi dan kata kunci
 // daripada ayat ringkas, kemudian susun semula sebagai ayat BQ yang formal.
+import { composeEnglish, translate, translatePlace } from './english.js';
 
 const VERBS = [
   ['bekal(?:kan)? (?:dan )?pasang', 'membekal dan memasang'],
@@ -38,14 +39,14 @@ const VOCAB = new Set(('parit tanah longkang batu tepi kubur lubang telaga air r
 
 // Kerja sampingan yang disebut user.
 const EXTRAS = [
-  ['tanah', /\b(?:(?:buang|angkat|alihkan|alih|kat|bawa keluar)\s+)?(?:semua\s+)?tanah\s+(?:yang\s+)?(?:lebihan|lebih|baki)\b/, 'mengalihkan tanah lebihan'],
-  ['kambus', /\b(?:mengambus|kambus|ambus|timbus)(?:\s+(?:semula|balik))?(?:\s+tanah)?\b/, 'mengambus semula tanah'],
-  ['trim', /\b(?:trimming|trim|memperkemaskan|memperkemas|kemaskan)\b/, 'memperkemas (trimming)'],
-  ['epoksi', /\b(?:kemasan\s+)?(?:cat\s+epoksi|epoksi(?:\s+cat)?)\b/, 'kemasan cat epoksi'],
-  ['padat', /\b(?:memadatkan|memadat|padatkan|padat)(?:\s+tanah)?\b/, 'memadatkan tanah'],
-  ['bersih', /\b(?:membersihkan|bersihkan|cuci|bersih)\s+(?:kawasan\s+)?(?:tapak|tempat)\b/, 'membersihkan kawasan tapak selepas kerja siap'],
-  ['konkrit', /(?:,|\bdan\b|\bsekali\b|\bkerja\b)\s*(?:kerja\s+)?konkrit\b/, 'kerja konkrit'],
-  ['cat', /(?:,|\bdan\b|\bsekali\b|\bkerja\b)\s*(?:kerja\s+)?(?:mengecat|cat)\b/, 'kerja mengecat'],
+  ['tanah', /\b(?:(?:buang|angkat|alihkan|alih|kat|bawa keluar)\s+)?(?:semua\s+)?tanah\s+(?:yang\s+)?(?:lebihan|lebih|baki)\b/, 'mengalihkan tanah lebihan', 'removal of surplus soil'],
+  ['kambus', /\b(?:mengambus|kambus|ambus|timbus)(?:\s+(?:semula|balik))?(?:\s+tanah)?\b/, 'mengambus semula tanah', 'backfilling of soil'],
+  ['trim', /\b(?:trimming|trim|memperkemaskan|memperkemas|kemaskan)\b/, 'memperkemas (trimming)', 'trimming'],
+  ['epoksi', /\b(?:kemasan\s+)?(?:cat\s+epoksi|epoksi(?:\s+cat)?)\b/, 'kemasan cat epoksi', 'epoxy paint finish'],
+  ['padat', /\b(?:memadatkan|memadat|padatkan|padat)(?:\s+tanah)?\b/, 'memadatkan tanah', 'compaction of soil'],
+  ['bersih', /\b(?:membersihkan|bersihkan|cuci|bersih)\s+(?:kawasan\s+)?(?:tapak|tempat)\b/, 'membersihkan kawasan tapak selepas kerja siap', 'site clearance upon completion of works'],
+  ['konkrit', /(?:,|\bdan\b|\bsekali\b|\bkerja\b)\s*(?:kerja\s+)?konkrit\b/, 'kerja konkrit', 'concrete works'],
+  ['cat', /(?:,|\bdan\b|\bsekali\b|\bkerja\b)\s*(?:kerja\s+)?(?:mengecat|cat)\b/, 'kerja mengecat', 'painting works'],
 ];
 
 const UNIT = '(mm|cm|meter|kaki|ft|m)';
@@ -118,25 +119,26 @@ function measureOf(dims, count) {
 
 function additionsFor(verb, object, typed) {
   const list = [];
-  const add = (key, phrase) => list.push({ key, phrase });
+  const add = (key, phrase, en) => list.push({ key, phrase, en });
   if (verb === 'mengorek') {
     const what = /parit/.test(object) ? 'parit' : /lubang|telaga/.test(object) ? 'lubang' : 'kawasan korekan';
-    add('trim', `memperkemas (trimming) ${what}`);
-    add('tanah', 'mengalihkan tanah lebihan');
+    const whatEn = { parit: 'drain', lubang: 'pit' }[what] ?? 'excavated area';
+    add('trim', `memperkemas (trimming) ${what}`, `trimming of the ${whatEn}`);
+    add('tanah', 'mengalihkan tanah lebihan', 'removal of surplus soil');
   } else if (/rumput/.test(object)) {
-    add('tapaksedia', 'menyediakan permukaan tanah');
-    add('siram', 'menyiram rumput');
+    add('tapaksedia', 'menyediakan permukaan tanah', 'ground surface preparation');
+    add('siram', 'menyiram rumput', 'watering of the grass');
   } else if (verb === 'mengecat') {
-    add('sedia', 'membersihkan permukaan sebelum mengecat');
+    add('sedia', 'membersihkan permukaan sebelum mengecat', 'surface cleaning before painting');
   } else if (/pagar|tiang|pembatas/.test(object)) {
-    if (!typed.includes('konkrit')) add('asas', 'menanam tiang dengan asas konkrit');
-    add('kemas', 'memasang dengan kemas');
+    if (!typed.includes('konkrit')) add('asas', 'menanam tiang dengan asas konkrit', 'setting posts in concrete footings');
+    add('kemas', 'memasang dengan kemas', 'neat installation');
   }
-  add('bersih', 'membersihkan kawasan tapak selepas kerja siap');
+  add('bersih', 'membersihkan kawasan tapak selepas kerja siap', 'site clearance upon completion of works');
   return list.filter(a => !typed.includes(a.key));
 }
 
-export function analyse(input, { dictionary = {} } = {}) {
+export function analyse(input, { dictionary = {}, dictionaryEn = {} } = {}) {
   let text = ` ${String(input ?? '').toLowerCase()} `;
   const spelling = { ...SPELLING, ...dictionary };
   for (const [from, to] of Object.entries(spelling)) {
@@ -161,9 +163,9 @@ export function analyse(input, { dictionary = {} } = {}) {
   text = lead.rest;
 
   const extras = [];
-  for (const [key, re, phrase] of EXTRAS) {
+  for (const [key, re, phrase, en] of EXTRAS) {
     if (re.test(text)) {
-      extras.push({ key, phrase, at: text.search(re) });
+      extras.push({ key, phrase, en, at: text.search(re) });
       text = text.replace(re, ' , ');
     }
   }
@@ -186,7 +188,7 @@ export function analyse(input, { dictionary = {} } = {}) {
     const loc = rest.match(LOCATION);
     const thing = (loc ? rest.slice(0, loc.index) : rest).trim();
     if (loc) location = `${location} ${formalLocation(loc[0].trim())}`.trim();
-    if (verb) more.push({ key: verb, phrase: `${verb} ${thing}`.trim() });
+    if (verb) more.push({ key: verb, phrase: `${verb} ${thing}`.trim(), verb, thing });
     else if (thing) object = object ? `${object} dan ${thing}` : thing;
   });
 
@@ -199,9 +201,15 @@ export function analyse(input, { dictionary = {} } = {}) {
   const known = new Set([...VOCAB, ...Object.values(spelling).flatMap(v => String(v).toLowerCase().split(' '))]);
   const unknown = [...new Set(object.split(/[^a-z-]+/).filter(w => w.length > 1 && !known.has(w)))];
 
+  const where = placed.replace(/^meletakkannya\s*/, '');
+  const unknownEn = [...new Set([
+    ...[object, ...more.map(m => m.thing)].flatMap(t => translate(t, dictionaryEn).unknown),
+    ...[location, where].filter(Boolean).flatMap(t => translatePlace(t, dictionaryEn).unknown),
+  ])];
+
   return {
-    verb, object, dims, count, location, placed, unknown, warnings,
-    extras: typed.map(({ key, phrase }) => ({ key, phrase })),
+    verb, object, dims, count, location, placed, unknown, unknownEn, warnings,
+    extras: typed.map(({ at, ...entry }) => entry),
     additions: additionsFor(verb, object, typed.map(e => e.key)),
     measure: measureOf(dims, count),
     empty: !(verb || object || dims.length || typed.length),
@@ -241,13 +249,16 @@ export function compose(a, { additions = [], existing = false, full = false } = 
   return `${text}.`;
 }
 
-export function suggest(input, { dictionary, off = [] } = {}) {
-  const a = analyse(input, { dictionary });
+export function suggest(input, { dictionary, dictionaryEn, off = [], lang = 'ms' } = {}) {
+  const a = analyse(input, { dictionary, dictionaryEn });
   if (a.empty) return [];
   const additions = a.additions.filter(x => !off.includes(x.key));
+  const write = options => (lang === 'en'
+    ? composeEnglish(a, dimensionLabels(a), { ...options, dictionary: dictionaryEn })
+    : compose(a, options));
   return [
-    { id: 'ringkas', label: 'Ringkas', hint: 'Hanya apa yang awak taip', text: compose(a) },
-    { id: 'standard', label: 'Standard', hint: 'Dengan skop tambahan yang ditanda', text: compose(a, { additions, existing: true }) },
-    { id: 'lengkap', label: 'Lengkap', hint: 'Termasuk tenaga kerja dan peralatan', text: compose(a, { additions, existing: true, full: true }) },
+    { id: 'ringkas', label: 'Ringkas', hint: 'Hanya apa yang awak taip', text: write({}) },
+    { id: 'standard', label: 'Standard', hint: 'Dengan skop tambahan yang ditanda', text: write({ additions, existing: true }) },
+    { id: 'lengkap', label: 'Lengkap', hint: 'Termasuk tenaga kerja dan peralatan', text: write({ additions, existing: true, full: true }) },
   ];
 }

@@ -37,6 +37,7 @@ export function createStore(storage) {
       write(LIBRARY, {
         items: [...mine.items, ...(theirs.items ?? []).filter(i => !known.has(i.desc))],
         dictionary: { ...mine.dictionary, ...theirs.dictionary },
+        dictionaryEn: { ...mine.dictionaryEn, ...theirs.dictionaryEn },
       });
       return incoming.length;
     },
